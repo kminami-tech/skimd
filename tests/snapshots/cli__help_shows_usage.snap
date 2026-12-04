@@ -1,0 +1,14 @@
+---
+source: tests/cli.rs
+expression: "stdout_of(cmd().arg(\"--help\"))"
+---
+サンプルの CLI。名前を受け取って、あいさつを表示する
+
+Usage: app [NAME]
+
+Arguments:
+  [NAME]  あいさつする相手 [default: world]
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
