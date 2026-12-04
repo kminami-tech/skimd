@@ -226,7 +226,4 @@ mise run check      # fmt・Clippy・テストが通ることを確認する
 
 ## ライセンス
 
-以下のどちらかを選んで利用できます。
-
-- [MIT License](LICENSE-MIT)
-- [Apache License, Version 2.0](LICENSE-APACHE)
+[MIT License](LICENSE-MIT)
