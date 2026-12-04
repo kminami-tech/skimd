@@ -1,35 +1,33 @@
-//! サンプルの CLI。名前を受け取って、あいさつを表示する。
+//! Markdown のドキュメントを、ブラウザで手早くプレビューする CLI。
+
+use std::path::PathBuf;
 
 use clap::Parser;
 
-/// サンプルの CLI。名前を受け取って、あいさつを表示する
+/// Markdown のドキュメントを、ブラウザで手早くプレビューする
 #[derive(Parser, Debug)]
 #[command(version, about)]
 pub struct Cli {
-    /// あいさつする相手
-    #[arg(default_value = "world")]
-    pub name: String,
+    /// プレビューする Markdown ファイル
+    pub path: PathBuf,
 }
 
-/// CLI の本体。あいさつを標準出力に書く。
+/// CLI の本体。ドキュメントをブラウザでプレビューする。
 ///
 /// # Errors
 ///
-/// 名前が空(空白だけを含む)のときにエラーを返す。
-pub fn run(cli: &Cli) -> anyhow::Result<()> {
-    println!("{}", greet(&cli.name)?);
+/// まだエラーを返す処理はない。
+pub fn run(_cli: &Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// あいさつ文を作る。
-///
-/// # Errors
-///
-/// 名前が空(空白だけを含む)のときにエラーを返す。
-pub fn greet(name: &str) -> anyhow::Result<String> {
-    let name = name.trim();
-    anyhow::ensure!(!name.is_empty(), "名前が空です");
-    Ok(format!("Hello, {name}!"))
+/// Markdown を HTML の断片に変換する。
+#[must_use]
+pub fn markdown_to_html(markdown: &str) -> String {
+    let parser = pulldown_cmark::Parser::new(markdown);
+    let mut html_output = String::new();
+    pulldown_cmark::html::push_html(&mut html_output, parser);
+    html_output
 }
 
 #[cfg(test)]
@@ -37,18 +35,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn markdown_to_html_converts_heading1_to_h1() {
+        assert_eq!(markdown_to_html("# Hello"), "<h1>Hello</h1>\n");
+    }
+
+    #[test]
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
-    }
-
-    #[test]
-    fn greet_trims_name() {
-        assert_eq!(greet("  Rust ").unwrap(), "Hello, Rust!");
-    }
-
-    #[test]
-    fn greet_rejects_blank_name() {
-        assert_eq!(greet("  ").unwrap_err().to_string(), "名前が空です");
     }
 }
