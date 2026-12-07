@@ -42,8 +42,13 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 <head>
 <meta charset="utf-8">
 <title>{file_name}</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.9.0/github-markdown.min.css" integrity="sha512-Ouq1+UcR9ENXndFyd/YA9i+ETLJmX3WoaMBF/nDzdqJbipKGL/SAbkO+qjDoxfD/dhZs4ZqgR9vXkolrK77xmQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
 </head>
+<body>
+<article class="markdown-body">
 {html}
+</article>
+</body>
 </html>"#
     )
 }
@@ -97,5 +102,16 @@ mod tests {
     #[test]
     fn render_page_declares_utf8() {
         assert!(render_page("doc.md", "").contains(r#"<meta charset="utf-8">"#));
+    }
+
+    #[test]
+    fn render_page_links_github_markdown_css() {
+        assert!(render_page("doc.md", "").contains("github-markdown-css/5.9.0/"));
+    }
+
+    #[test]
+    fn render_page_wraps_body_in_markdown_body() {
+        let page = render_page("doc.md", "<h1>Hi</h1>");
+        assert!(page.contains("<article class=\"markdown-body\">\n<h1>Hi</h1>\n</article>"));
     }
 }
