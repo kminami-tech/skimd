@@ -17,9 +17,14 @@ pub struct Cli {
 ///
 /// # Errors
 ///
-/// まだエラーを返す処理はない。
-pub fn run(_cli: &Cli) -> anyhow::Result<()> {
-    Ok(())
+/// ドキュメントのファイルが存在しないときにエラーを返す。
+pub fn run(cli: &Cli) -> anyhow::Result<()> {
+    if cli.path.is_file() {
+        Ok(())
+    } else {
+        let filename = cli.path.display();
+        Err(anyhow::anyhow!("{filename} not found"))
+    }
 }
 
 /// Markdown を HTML の断片に変換する。

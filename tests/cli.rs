@@ -21,3 +21,12 @@ fn help_shows_usage() {
 fn unknown_option_fails_with_exit_code_2() {
     cmd().arg("--no-such-option").assert().code(2).stdout("");
 }
+
+#[test]
+fn missing_file_fails_with_exit_code_1() {
+    cmd()
+        .arg("no-such-file.md")
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("no-such-file.md"));
+}
