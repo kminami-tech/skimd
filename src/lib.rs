@@ -25,8 +25,8 @@ pub fn run(_cli: &Cli) -> anyhow::Result<()> {
 /// Markdown を HTML の断片に変換する。
 #[must_use]
 pub fn markdown_to_html(markdown: &str) -> String {
-    let mut options = Options::empty();
-    options.insert(Options::ENABLE_TABLES);
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let parser = pulldown_cmark::Parser::new_ext(markdown, options);
     let mut html_output = String::new();
     pulldown_cmark::html::push_html(&mut html_output, parser);
@@ -55,5 +55,15 @@ mod tests {
           |---|---|\n\
           | 1 | 2 |\n";
         assert!(markdown_to_html(markdown).contains("<table>"));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_strikethrough_to_del() {
+        assert!(markdown_to_html("~~old~~").contains("<del>old</del>"));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_task_list_to_checkbox() {
+        assert!(markdown_to_html("- [x] done").contains(r#"type="checkbox""#));
     }
 }
