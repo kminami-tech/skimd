@@ -33,6 +33,21 @@ pub fn markdown_to_html(markdown: &str) -> String {
     html_output
 }
 
+/// HTML の断片をページ全体で包む。タイトルには `file_name` を使う。
+#[must_use]
+pub fn render_page(file_name: &str, html: &str) -> String {
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{file_name}</title>
+</head>
+{html}
+</html>"#
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +80,22 @@ mod tests {
     #[test]
     fn markdown_to_html_converts_task_list_to_checkbox() {
         assert!(markdown_to_html("- [x] done").contains(r#"type="checkbox""#));
+    }
+
+    #[test]
+    fn render_page_uses_title_as_page_title() {
+        let page = render_page("doc.md", "<h1>Hi</h1>");
+
+        assert!(page.contains("<title>doc.md</title>"));
+    }
+
+    #[test]
+    fn render_page_starts_with_doctype() {
+        assert!(render_page("doc.md", "").starts_with("<!doctype html>"));
+    }
+
+    #[test]
+    fn render_page_declares_utf8() {
+        assert!(render_page("doc.md", "").contains(r#"<meta charset="utf-8">"#));
     }
 }
