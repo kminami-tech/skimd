@@ -1,6 +1,9 @@
 //! Markdown のドキュメントを、ブラウザで手早くプレビューする CLI。
 
-use std::path::PathBuf;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use clap::Parser;
 use pulldown_cmark::Options;
@@ -56,6 +59,84 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 </body>
 </html>"#
     )
+}
+
+/// ブラウザに返すレスポンス。
+pub struct Response {
+    /// HTTP のステータスコード。200 は成功。
+    pub status: u16,
+    /// 中身の種類。`image/png` など。
+    pub content_type: &'static str,
+    /// 返す中身。画像も返せるように、文字列ではなくバイト列にしている。
+    pub body: Vec<u8>,
+}
+
+/// ブラウザから届いた URL のパスに応じて、レスポンスを作る。
+///
+/// - `/`: ドキュメントのプレビュー
+/// - それ以外: ドキュメントのディレクトリからの相対パスにあるファイル(画像など)。
+///   ディレクトリの外にあるファイルは、画像だけ返す(ADR 0003)
+///
+/// ファイルを読めないときや、返してはいけないファイルのときは 404 を返す。
+#[must_use]
+pub fn handle_request(doc_path: &Path, url_path: &str) -> Response {
+    if url_path == "/" {
+        return preview(doc_path);
+    }
+
+    // canonicalize でシンボリックリンクと `..` を解決し、実際のパスで判定する
+    let Ok(doc) = doc_path.canonicalize() else {
+        return not_found();
+    };
+    let dir = doc.parent().unwrap_or(Path::new("/"));
+    let Ok(path) = dir.join(url_path.trim_start_matches('/')).canonicalize() else {
+        return not_found();
+    };
+    let content_type = content_type_of(&path);
+    if !path.starts_with(dir) && !content_type.starts_with("image/") {
+        return not_found();
+    }
+
+    let Ok(body) = fs::read(&path) else {
+        return not_found();
+    };
+    Response {
+        status: 200,
+        content_type,
+        body,
+    }
+}
+
+fn content_type_of(path: &Path) -> &'static str {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        _ => "application/octet-stream",
+    }
+}
+
+fn preview(doc_path: &Path) -> Response {
+    let Ok(content) = fs::read_to_string(doc_path) else {
+        return not_found();
+    };
+    let html = markdown_to_html(&content);
+    let filename = doc_path.file_name().unwrap_or_default().to_string_lossy();
+    Response {
+        status: 200,
+        content_type: "text/html; charset=utf-8",
+        body: render_page(&filename, &html).into_bytes(),
+    }
+}
+
+fn not_found() -> Response {
+    Response {
+        status: 404,
+        content_type: "text/plain; charset=utf-8",
+        body: Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -118,5 +199,55 @@ mod tests {
     fn render_page_wraps_body_in_markdown_body() {
         let page = render_page("doc.md", "<h1>Hi</h1>");
         assert!(page.contains("<article class=\"markdown-body\">\n<h1>Hi</h1>\n</article>"));
+    }
+
+    #[test]
+    fn handle_request_root_returns_preview() {
+        let doc = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/doc.md");
+        let response = handle_request(&doc, "/");
+        assert_eq!(response.status, 200);
+        assert!(
+            String::from_utf8(response.body)
+                .unwrap()
+                .contains("<h1>Hello</h1>")
+        );
+    }
+
+    #[test]
+    fn handle_request_returns_404_when_document_is_missing() {
+        let doc = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/no-such-file.md");
+        assert_eq!(handle_request(&doc, "/").status, 404);
+    }
+
+    #[test]
+    fn handle_request_returns_image_next_to_document() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let response = handle_request(&dir.join("doc.md"), "/img.png");
+        assert_eq!(response.status, 200);
+        assert_eq!(response.content_type, "image/png");
+        assert_eq!(response.body, fs::read(dir.join("img.png")).unwrap());
+    }
+
+    #[test]
+    fn handle_request_rejects_non_image_outside_document_directory() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let response = handle_request(&dir.join("doc.md"), "/../cli.rs");
+        assert_eq!(response.status, 404);
+    }
+
+    #[test]
+    fn handle_request_returns_image_outside_document_directory() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let response = handle_request(&dir.join("sub/doc.md"), "/../img.png");
+        assert_eq!(response.status, 200);
+        assert_eq!(response.content_type, "image/png");
+    }
+
+    #[test]
+    fn handle_request_judges_symlink_by_its_target() {
+        // sub/evil.png は tests/cli.rs を指すシンボリックリンク
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let response = handle_request(&dir.join("sub/doc.md"), "/evil.png");
+        assert_eq!(response.status, 404);
     }
 }
