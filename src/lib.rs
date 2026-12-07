@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
+use pulldown_cmark::Options;
 
 /// Markdown のドキュメントを、ブラウザで手早くプレビューする
 #[derive(Parser, Debug)]
@@ -24,7 +25,9 @@ pub fn run(_cli: &Cli) -> anyhow::Result<()> {
 /// Markdown を HTML の断片に変換する。
 #[must_use]
 pub fn markdown_to_html(markdown: &str) -> String {
-    let parser = pulldown_cmark::Parser::new(markdown);
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    let parser = pulldown_cmark::Parser::new_ext(markdown, options);
     let mut html_output = String::new();
     pulldown_cmark::html::push_html(&mut html_output, parser);
     html_output
@@ -43,5 +46,14 @@ mod tests {
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn markdown_to_html_converts_table_to_table() {
+        let markdown = "\
+          | a | b |\n\
+          |---|---|\n\
+          | 1 | 2 |\n";
+        assert!(markdown_to_html(markdown).contains("<table>"));
     }
 }
