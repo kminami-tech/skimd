@@ -842,6 +842,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "insta",
+ "percent-encoding",
  "predicates",
  "pulldown-cmark",
  "tiny_http",
