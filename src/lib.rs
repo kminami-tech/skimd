@@ -75,6 +75,23 @@ pub fn markdown_to_html(markdown: &str) -> String {
     html_output
 }
 
+/// ライブリロードのスクリプト。1 秒ごとに更新時刻を問い合わせ、変わっていたら再読み込みする。
+///
+/// JS の `{}` を `{{}}` と書かずに済むように、`format!` の外の定数にしている。
+const LIVE_RELOAD_SCRIPT: &str = r#"<script>
+let lastMtime = null;
+setInterval(async () => {
+  try {
+    const res = await fetch("/__skimd/mtime");
+    const mtime = await res.text();
+    if (lastMtime !== null && mtime !== lastMtime) location.reload();
+    lastMtime = mtime;
+  } catch {
+    // サーバーが止まっているときは、次の問い合わせを待つ
+  }
+}, 1000);
+</script>"#;
+
 /// HTML の断片をページ全体で包む。タイトルには `file_name` を使う。
 #[must_use]
 pub fn render_page(file_name: &str, html: &str) -> String {
@@ -103,6 +120,7 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 <article class="markdown-body">
 {html}
 </article>
+{LIVE_RELOAD_SCRIPT}
 </body>
 </html>"#
     )
@@ -173,12 +191,20 @@ fn content_type_of(path: &Path) -> &'static str {
     }
 }
 
+/// ドキュメントのプレビューを返す。
+///
+/// 読めないとき(消えた、書き込み途中で UTF-8 が壊れているなど)は、404 のエラーページを返す。
+/// エラーページにもライブリロードのスクリプトが入るので、ファイルが戻れば表示も戻る。
 fn preview(doc_path: &Path) -> Response {
+    let filename = doc_path.file_name().unwrap_or_default().to_string_lossy();
     let Ok(content) = fs::read_to_string(doc_path) else {
-        return not_found();
+        return Response {
+            status: 404,
+            content_type: "text/html; charset=utf-8",
+            body: render_page(&filename, "<p>ファイルが見つかりません。</p>").into_bytes(),
+        };
     };
     let html = markdown_to_html(&content);
-    let filename = doc_path.file_name().unwrap_or_default().to_string_lossy();
     Response {
         status: 200,
         content_type: "text/html; charset=utf-8",
@@ -335,6 +361,11 @@ mod tests {
     }
 
     #[test]
+    fn render_page_polls_mtime_for_live_reload() {
+        assert!(render_page("doc.md", "").contains("/__skimd/mtime"));
+    }
+
+    #[test]
     fn handle_request_mtime_changes_when_document_is_modified() {
         let doc = std::env::temp_dir().join("skimd-mtime-test.md");
         fs::write(&doc, "# Hello").unwrap();
@@ -355,5 +386,17 @@ mod tests {
 
         assert_eq!(after.status, 200);
         assert_ne!(before.body, after.body);
+    }
+
+    #[test]
+    fn handle_request_returns_error_page_that_keeps_polling_when_document_is_missing() {
+        let doc = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/no-such-file.md");
+        let response = handle_request(&doc, "/");
+        assert_eq!(response.status, 404);
+        assert!(
+            String::from_utf8(response.body)
+                .unwrap()
+                .contains("/__skimd/mtime")
+        );
     }
 }
