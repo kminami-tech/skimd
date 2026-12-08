@@ -21,10 +21,7 @@ pub struct Cli {
 ///
 /// ドキュメントのファイルが存在しないときや、サーバーを起動できないときにエラーを返す。
 pub fn run(cli: &Cli) -> anyhow::Result<()> {
-    if !cli.path.is_file() {
-        let filename = cli.path.display();
-        return Err(anyhow::anyhow!("{filename} not found"));
-    }
+    anyhow::ensure!(cli.path.is_file(), "{} not found", cli.path.display());
 
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!(e))?;
 
