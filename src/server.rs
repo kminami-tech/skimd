@@ -4,26 +4,51 @@ use std::{fs, path::Path, time::UNIX_EPOCH};
 
 use crate::page::{markdown_to_html, render_page};
 
-/// 届いたリクエストに、1 つずつ答え続ける。サーバーが止まるまで戻らない。
+/// プレビューを配信するサーバー。
 ///
-/// # Panics
-///
-/// Content-Type に ASCII 以外の文字が入っているとパニックする。
-/// 自分で書いた定数しか入らないので、実際には起きない。
-pub fn serve(server: &tiny_http::Server, doc_path: &Path) {
-    for request in server.incoming_requests() {
-        let Response {
-            status,
-            content_type,
-            body,
-        } = handle_request(doc_path, request.url());
+/// `tiny_http` をこのモジュールの外に見せないために包んでいる(ADR 0002)。
+pub struct Server {
+    inner: tiny_http::Server,
+}
 
-        let response = tiny_http::Response::from_data(body)
-            .with_status_code(status)
-            .with_header(tiny_http::Header::from_bytes("Content-Type", content_type).unwrap());
+impl Server {
+    /// `127.0.0.1` の、OS が選んだ空きポートで待ち受けを始める。
+    ///
+    /// # Errors
+    ///
+    /// 待ち受けを始められないときにエラーを返す。
+    pub fn bind() -> anyhow::Result<Self> {
+        let inner = tiny_http::Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!(e))?;
+        Ok(Self { inner })
+    }
 
-        if let Err(e) = request.respond(response) {
-            eprintln!("{e}");
+    /// ブラウザで開く URL。OS が選んだポートを含む。
+    #[must_use]
+    pub fn url(&self) -> String {
+        format!("http://{}/", self.inner.server_addr())
+    }
+
+    /// 届いたリクエストに、1 つずつ答え続ける。サーバーが止まるまで戻らない。
+    ///
+    /// # Panics
+    ///
+    /// Content-Type に ASCII 以外の文字が入っているとパニックする。
+    /// 自分で書いた定数しか入らないので、実際には起きない。
+    pub fn serve(&self, doc_path: &Path) {
+        for request in self.inner.incoming_requests() {
+            let Response {
+                status,
+                content_type,
+                body,
+            } = handle_request(doc_path, request.url());
+
+            let response = tiny_http::Response::from_data(body)
+                .with_status_code(status)
+                .with_header(tiny_http::Header::from_bytes("Content-Type", content_type).unwrap());
+
+            if let Err(e) = request.respond(response) {
+                eprintln!("{e}");
+            }
         }
     }
 }

@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
+use server::Server;
 
 mod page;
 mod server;
@@ -23,16 +24,14 @@ pub struct Cli {
 pub fn run(cli: &Cli) -> anyhow::Result<()> {
     anyhow::ensure!(cli.path.is_file(), "{} not found", cli.path.display());
 
-    let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!(e))?;
-
-    // OS が選んだポートを含む URL
-    let url = format!("http://{}/", server.server_addr());
+    let server = Server::bind()?;
+    let url = server.url();
     println!("{url}");
     if let Err(e) = webbrowser::open(&url) {
         eprintln!("failed to open browser: {e}. Open {url} manually.");
     }
 
-    server::serve(&server, &cli.path);
+    server.serve(&cli.path);
     Ok(())
 }
 
