@@ -12,6 +12,8 @@ skimd doc.md
 
 ## できること
 
+- **ファイル一覧**: ディレクトリを指定すると、配下の Markdown を左に一覧で並べ、クリックで切り替えて表示します
+- **リンク**: 別の `.md` へのリンクを開くと、そのファイルもプレビューで表示します
 - **GitHub 風の見た目**: [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) を使います。OS の設定に合わせてダークモードにも切り替わります
 - **ライブリロード**: ファイルを保存すると、約 1 秒で表示が変わります。ファイルが消えたときはエラーを表示し、ファイルが戻れば表示も戻ります
 - **画像**: `![](img.png)` や `![](../images/a.png)` のような相対パスの画像を表示します
@@ -32,7 +34,8 @@ cargo install --path .
 ### 実行
 
 ```bash
-skimd path/to/doc.md
+skimd path/to/doc.md   # ファイルを開く
+skimd path/to/docs/    # ディレクトリを開く(README.md、なければ一覧の先頭を表示)
 ```
 
 - `127.0.0.1` の空いているポートでサーバーを起動し、ブラウザでプレビューを開きます。開いた URL はターミナルにも表示されます
@@ -50,7 +53,7 @@ skimd path/to/doc.md
 | [0002](docs/adr/0002-use-sync-tiny-http-server.md) | サーバーには axum ではなく、同期処理の tiny_http を使う。ライブリロードはブラウザからのポーリングで実現する |
 | [0003](docs/adr/0003-serve-images-outside-document-directory.md) | ドキュメントのディレクトリの中はすべて配信し、外は画像ファイルだけ配信する |
 
-ADR にするほどではない仕様と、開発の進み具合は [`docs/roadmap.md`](docs/roadmap.md) にあります。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
+ADR にするほどではない仕様は [`docs/spec.md`](docs/spec.md) にあります。やることは [GitHub の issue](https://github.com/kminami-tech/skimd/issues) で管理しています。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
 
 ## しくみ
 

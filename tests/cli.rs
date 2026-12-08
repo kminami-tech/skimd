@@ -30,3 +30,23 @@ fn missing_file_fails_with_exit_code_1() {
         .code(1)
         .stderr(predicates::str::contains("no-such-file.md"));
 }
+
+#[test]
+fn non_markdown_file_fails_with_exit_code_1() {
+    cmd()
+        .arg("tests/cli.rs")
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("not a Markdown file"));
+}
+
+#[test]
+fn directory_without_markdown_fails_with_exit_code_1() {
+    let dir = std::env::temp_dir().join("skimd-empty-dir-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    cmd()
+        .arg(&dir)
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("no Markdown files"));
+}

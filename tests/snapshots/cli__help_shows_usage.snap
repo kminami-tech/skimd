@@ -7,7 +7,7 @@ Markdown のドキュメントを、ブラウザで手早くプレビューす�
 Usage: skimd <PATH>
 
 Arguments:
-  <PATH>  プレビューする Markdown ファイル
+  <PATH>  プレビューする Markdown ファイル、またはディレクトリ
 
 Options:
   -h, --help     Print help
