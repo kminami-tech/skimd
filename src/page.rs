@@ -4,8 +4,8 @@ use pulldown_cmark::Options;
 
 // CSS と JS は、エディタで扱いやすいように別のファイルに書き、コンパイル時に埋め込む。
 // `format!` の外の定数なので、中の `{}` を `{{}}` と書かなくて済む。
-const PAGE_CSS: &str = include_str!("page.css");
-const LIVE_RELOAD_JS: &str = include_str!("live-reload.js");
+const PAGE_CSS: &str = include_str!("../static/page.css");
+const LIVE_RELOAD_JS: &str = include_str!("../static/live-reload.js");
 
 /// Markdown を HTML の断片に変換する。
 #[must_use]
