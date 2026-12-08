@@ -1,18 +1,32 @@
 //! Markdown を、ブラウザに見せる HTML のページにする。ファイルもネットワークも扱わない。
 
-use pulldown_cmark::Options;
+use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
 
 // CSS と JS は、エディタで扱いやすいように別のファイルに書き、コンパイル時に埋め込む。
 // `format!` の外の定数なので、中の `{}` を `{{}}` と書かなくて済む。
 const PAGE_CSS: &str = include_str!("../static/page.css");
 const LIVE_RELOAD_JS: &str = include_str!("../static/live-reload.js");
+const MERMAID_INIT_JS: &str = include_str!("../static/mermaid-init.js");
 
 /// Markdown を HTML の断片に変換する。
 #[must_use]
 pub fn markdown_to_html(markdown: &str) -> String {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let parser = pulldown_cmark::Parser::new_ext(markdown, options);
+    // Mermaid のコードブロックは、Mermaid が図に描き直せるように `<pre class="mermaid">` で出す。
+    // 終わりのイベントはどの言語でも同じ形なので、Mermaid の中にいるかを覚えておく。
+    let mut in_mermaid = false;
+    let parser = pulldown_cmark::Parser::new_ext(markdown, options).map(|event| match event {
+        Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) if &*lang == "mermaid" => {
+            in_mermaid = true;
+            Event::Html(r#"<pre class="mermaid">"#.into())
+        }
+        Event::End(TagEnd::CodeBlock) if in_mermaid => {
+            in_mermaid = false;
+            Event::Html("</pre>\n".into())
+        }
+        _ => event,
+    });
     let mut html_output = String::new();
     pulldown_cmark::html::push_html(&mut html_output, parser);
     html_output
@@ -41,6 +55,9 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 </article>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js" integrity="sha512-gzqHAlI1hVdzJ4wiQj/MkppDr6zgEdCoBsrXKRidcaZsSPvNQ3Fy5p7PpMt/8mltxTxMHj1Ur5NWbJdqIfpxgA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>hljs.highlightAll();</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/12.4.1/mermaid.min.js" integrity="sha512-emFFPYePijlf582lkUxroFFhHkTnsz9HvemlDA4i1TS2G+LX12HVNMoCOnEP2x/Quu8rtcXXKNOnFLWoyI2Uyw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+{MERMAID_INIT_JS}</script>
 <script>
 {LIVE_RELOAD_JS}</script>
 </body>
@@ -137,7 +154,20 @@ mod tests {
     }
 
     #[test]
+    fn render_page_loads_mermaid() {
+        assert!(render_page("doc.md", "").contains("mermaid/12.4.1/"));
+    }
+
+    #[test]
     fn render_page_polls_mtime_for_live_reload() {
         assert!(render_page("doc.md", "").contains("/__skimd/mtime"));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_mermaid_block_to_pre_mermaid() {
+        let html = markdown_to_html("```mermaid\ngraph TD\n  A --> B\n```\n");
+        assert!(html.contains(r#"<pre class="mermaid">"#));
+        assert!(html.contains("A --&gt; B"));
+        assert!(!html.contains("</code>"));
     }
 }
