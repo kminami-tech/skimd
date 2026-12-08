@@ -3,6 +3,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 use clap::Parser;
@@ -120,6 +121,7 @@ pub struct Response {
 /// ブラウザから届いた URL のパスに応じて、レスポンスを作る。
 ///
 /// - `/`: ドキュメントのプレビュー
+/// - `/__skimd/mtime`: ドキュメントの更新時刻(ライブリロード用)
 /// - それ以外: ドキュメントのディレクトリからの相対パスにあるファイル(画像など)。
 ///   ディレクトリの外にあるファイルは、画像だけ返す(ADR 0003)
 ///
@@ -134,7 +136,13 @@ pub fn handle_request(doc_path: &Path, url_path: &str) -> Response {
     let Ok(doc) = doc_path.canonicalize() else {
         return not_found();
     };
+
+    if url_path == "/__skimd/mtime" {
+        return mtime(&doc);
+    }
+
     let dir = doc.parent().unwrap_or(Path::new("/"));
+
     let Ok(path) = dir.join(url_path.trim_start_matches('/')).canonicalize() else {
         return not_found();
     };
@@ -146,6 +154,7 @@ pub fn handle_request(doc_path: &Path, url_path: &str) -> Response {
     let Ok(body) = fs::read(&path) else {
         return not_found();
     };
+
     Response {
         status: 200,
         content_type,
@@ -175,6 +184,26 @@ fn preview(doc_path: &Path) -> Response {
         content_type: "text/html; charset=utf-8",
         body: render_page(&filename, &html).into_bytes(),
     }
+}
+
+/// ドキュメントの更新時刻を、UNIX エポックからのナノ秒の数字(文字列)で返す。
+fn mtime(doc_path: &Path) -> Response {
+    let Some(nanos) = modified_nanos(doc_path) else {
+        return not_found();
+    };
+    Response {
+        status: 200,
+        content_type: "text/plain; charset=utf-8",
+        body: nanos.to_string().into_bytes(),
+    }
+}
+
+/// 更新時刻を、UNIX エポックからのナノ秒で返す。取れなければ `None`。
+///
+/// 秒単位だと、1 秒以内に 2 回保存されたときに変更を見逃すので、ナノ秒にしている。
+fn modified_nanos(path: &Path) -> Option<u128> {
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    Some(modified.duration_since(UNIX_EPOCH).ok()?.as_nanos())
 }
 
 fn not_found() -> Response {
@@ -303,5 +332,28 @@ mod tests {
             render_page("doc.md", "")
                 .contains(r#"<meta name="color-scheme" content="light dark">"#)
         );
+    }
+
+    #[test]
+    fn handle_request_mtime_changes_when_document_is_modified() {
+        let doc = std::env::temp_dir().join("skimd-mtime-test.md");
+        fs::write(&doc, "# Hello").unwrap();
+        let set_modified = |time| {
+            fs::File::options()
+                .write(true)
+                .open(&doc)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
+
+        // 1 秒以内の 2 回の保存も見分けられるように、1 ミリ秒だけずらす
+        set_modified(UNIX_EPOCH);
+        let before = handle_request(&doc, "/__skimd/mtime");
+        set_modified(UNIX_EPOCH + std::time::Duration::from_millis(1));
+        let after = handle_request(&doc, "/__skimd/mtime");
+
+        assert_eq!(after.status, 200);
+        assert_ne!(before.body, after.body);
     }
 }
