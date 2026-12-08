@@ -21,7 +21,7 @@
 - [x] 7. 見た目の強化
   - シンタックスハイライト: highlight.js。テーマはダークモードで切り替える
   - Mermaid: 変換時に Mermaid のコードブロックを `<pre class="mermaid">` に差し替え、Mermaid の JS で図にする
-- [ ] **次はここ**: `README.md` を skimd 用に書き直す。ADR の要約とリンクも載せる
+- [x] `README.md` を skimd 用に書き直す。ADR の要約とリンクも載せる
 
 ## 決定済みの仕様
 
