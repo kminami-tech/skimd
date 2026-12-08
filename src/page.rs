@@ -21,6 +21,7 @@ pub fn markdown_to_html(markdown: &str) -> String {
 /// HTML の断片をページ全体で包む。タイトルには `file_name` を使う。
 #[must_use]
 pub fn render_page(file_name: &str, html: &str) -> String {
+    let file_name = escape_html(file_name);
     format!(
         r#"<!doctype html>
 <html>
@@ -41,6 +42,15 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 </body>
 </html>"#
     )
+}
+
+/// HTML のタグの中身として埋め込めるように、`&`、`<`、`>` をエスケープする。
+///
+/// `&` を最初に置き換える。後にすると、`&lt;` の `&` まで `&amp;` になってしまう。
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -76,6 +86,16 @@ mod tests {
         let page = render_page("doc.md", "<h1>Hi</h1>");
 
         assert!(page.contains("<title>doc.md</title>"));
+    }
+
+    #[test]
+    fn render_page_escapes_title() {
+        assert!(render_page("<b>.md", "").contains("<title>&lt;b&gt;.md</title>"));
+    }
+
+    #[test]
+    fn render_page_escapes_ampersand_in_title_only_once() {
+        assert!(render_page("a&b<c.md", "").contains("<title>a&amp;b&lt;c.md</title>"));
     }
 
     #[test]
