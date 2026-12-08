@@ -50,7 +50,7 @@ skimd path/to/doc.md
 | [0002](docs/adr/0002-use-sync-tiny-http-server.md) | サーバーには axum ではなく、同期処理の tiny_http を使う。ライブリロードはブラウザからのポーリングで実現する |
 | [0003](docs/adr/0003-serve-images-outside-document-directory.md) | ドキュメントのディレクトリの中はすべて配信し、外は画像ファイルだけ配信する |
 
-ADR にするほどではない仕様と、開発の進み具合は [`docs/roadmap.md`](docs/roadmap.md) にあります。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
+ADR にするほどではない仕様は [`docs/spec.md`](docs/spec.md) にあります。やることは [GitHub の issue](https://github.com/kminami-tech/skimd/issues) で管理しています。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
 
 ## しくみ
 
