@@ -7,7 +7,9 @@ use std::{
 };
 
 use clap::Parser;
-use pulldown_cmark::Options;
+use page::{markdown_to_html, render_page};
+
+mod page;
 
 /// Markdown のドキュメントを、ブラウザで手早くプレビューする
 #[derive(Parser, Debug)]
@@ -62,47 +64,6 @@ pub fn run(cli: &Cli) -> anyhow::Result<()> {
     }
 
     Ok(())
-}
-
-/// Markdown を HTML の断片に変換する。
-#[must_use]
-pub fn markdown_to_html(markdown: &str) -> String {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let parser = pulldown_cmark::Parser::new_ext(markdown, options);
-    let mut html_output = String::new();
-    pulldown_cmark::html::push_html(&mut html_output, parser);
-    html_output
-}
-
-// CSS と JS は、エディタで扱いやすいように別のファイルに書き、コンパイル時に埋め込む。
-// `format!` の外の定数なので、中の `{}` を `{{}}` と書かなくて済む。
-const PAGE_CSS: &str = include_str!("page.css");
-const LIVE_RELOAD_JS: &str = include_str!("live-reload.js");
-
-/// HTML の断片をページ全体で包む。タイトルには `file_name` を使う。
-#[must_use]
-pub fn render_page(file_name: &str, html: &str) -> String {
-    format!(
-        r#"<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="color-scheme" content="light dark">
-<title>{file_name}</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.9.0/github-markdown.min.css" integrity="sha512-Ouq1+UcR9ENXndFyd/YA9i+ETLJmX3WoaMBF/nDzdqJbipKGL/SAbkO+qjDoxfD/dhZs4ZqgR9vXkolrK77xmQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
-<style>
-{PAGE_CSS}</style>
-</head>
-<body>
-<article class="markdown-body">
-{html}
-</article>
-<script>
-{LIVE_RELOAD_JS}</script>
-</body>
-</html>"#
-    )
 }
 
 /// ブラウザに返すレスポンス。
@@ -224,61 +185,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn markdown_to_html_converts_heading1_to_h1() {
-        assert_eq!(markdown_to_html("# Hello"), "<h1>Hello</h1>\n");
-    }
-
-    #[test]
     fn cli_definition_is_valid() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
-    }
-
-    #[test]
-    fn markdown_to_html_converts_table_to_table() {
-        let markdown = "\
-          | a | b |\n\
-          |---|---|\n\
-          | 1 | 2 |\n";
-        assert!(markdown_to_html(markdown).contains("<table>"));
-    }
-
-    #[test]
-    fn markdown_to_html_converts_strikethrough_to_del() {
-        assert!(markdown_to_html("~~old~~").contains("<del>old</del>"));
-    }
-
-    #[test]
-    fn markdown_to_html_converts_task_list_to_checkbox() {
-        assert!(markdown_to_html("- [x] done").contains(r#"type="checkbox""#));
-    }
-
-    #[test]
-    fn render_page_uses_title_as_page_title() {
-        let page = render_page("doc.md", "<h1>Hi</h1>");
-
-        assert!(page.contains("<title>doc.md</title>"));
-    }
-
-    #[test]
-    fn render_page_starts_with_doctype() {
-        assert!(render_page("doc.md", "").starts_with("<!doctype html>"));
-    }
-
-    #[test]
-    fn render_page_declares_utf8() {
-        assert!(render_page("doc.md", "").contains(r#"<meta charset="utf-8">"#));
-    }
-
-    #[test]
-    fn render_page_links_github_markdown_css() {
-        assert!(render_page("doc.md", "").contains("github-markdown-css/5.9.0/"));
-    }
-
-    #[test]
-    fn render_page_wraps_body_in_markdown_body() {
-        let page = render_page("doc.md", "<h1>Hi</h1>");
-        assert!(page.contains("<article class=\"markdown-body\">\n<h1>Hi</h1>\n</article>"));
     }
 
     #[test]
@@ -329,19 +238,6 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let response = handle_request(&dir.join("sub/doc.md"), "/evil.png");
         assert_eq!(response.status, 404);
-    }
-
-    #[test]
-    fn render_page_supports_dark_mode() {
-        assert!(
-            render_page("doc.md", "")
-                .contains(r#"<meta name="color-scheme" content="light dark">"#)
-        );
-    }
-
-    #[test]
-    fn render_page_polls_mtime_for_live_reload() {
-        assert!(render_page("doc.md", "").contains("/__skimd/mtime"));
     }
 
     #[test]
