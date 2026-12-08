@@ -20,14 +20,47 @@ pub struct Cli {
 ///
 /// # Errors
 ///
-/// ドキュメントのファイルが存在しないときにエラーを返す。
+/// ドキュメントのファイルが存在しないときや、サーバーを起動できないときにエラーを返す。
+///
+/// # Panics
+///
+/// Content-Type に ASCII 以外の文字が入っているとパニックする。
+/// 自分で書いた定数しか入らないので、実際には起きない。
 pub fn run(cli: &Cli) -> anyhow::Result<()> {
-    if cli.path.is_file() {
-        Ok(())
-    } else {
+    if !cli.path.is_file() {
         let filename = cli.path.display();
-        Err(anyhow::anyhow!("{filename} not found"))
+        return Err(anyhow::anyhow!("{filename} not found"));
     }
+
+    // サーバーを作る
+    let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!(e))?;
+
+    // OS が選んだポートを含む URL
+    let url = format!("http://{}/", server.server_addr());
+
+    println!("{url}");
+
+    if let Err(e) = webbrowser::open(&url) {
+        eprintln!("failed to open browser: {e}. Open {url} manually.");
+    }
+
+    for request in server.incoming_requests() {
+        let Response {
+            status,
+            content_type,
+            body,
+        } = handle_request(&cli.path, request.url());
+
+        let response = tiny_http::Response::from_data(body)
+            .with_status_code(status)
+            .with_header(tiny_http::Header::from_bytes("Content-Type", content_type).unwrap());
+
+        if let Err(e) = request.respond(response) {
+            eprintln!("{e}");
+        }
+    }
+
+    Ok(())
 }
 
 /// Markdown を HTML の断片に変換する。
@@ -49,8 +82,21 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <title>{file_name}</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.9.0/github-markdown.min.css" integrity="sha512-Ouq1+UcR9ENXndFyd/YA9i+ETLJmX3WoaMBF/nDzdqJbipKGL/SAbkO+qjDoxfD/dhZs4ZqgR9vXkolrK77xmQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
+<style>
+.markdown-body {{
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 45px;
+}}
+@media (max-width: 767px) {{
+  .markdown-body {{ padding: 15px; }}
+}}
+</style>
 </head>
 <body>
 <article class="markdown-body">
@@ -249,5 +295,13 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let response = handle_request(&dir.join("sub/doc.md"), "/evil.png");
         assert_eq!(response.status, 404);
+    }
+
+    #[test]
+    fn render_page_supports_dark_mode() {
+        assert!(
+            render_page("doc.md", "")
+                .contains(r#"<meta name="color-scheme" content="light dark">"#)
+        );
     }
 }
