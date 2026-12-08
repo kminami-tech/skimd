@@ -2,12 +2,12 @@
 source: tests/cli.rs
 expression: "stdout_of(cmd().arg(\"--help\"))"
 ---
-サンプルの CLI。名前を受け取って、あいさつを表示する
+Markdown のドキュメントを、ブラウザで手早くプレビューする
 
-Usage: app [NAME]
+Usage: skimd <PATH>
 
 Arguments:
-  [NAME]  あいさつする相手 [default: world]
+  <PATH>  プレビューする Markdown ファイル
 
 Options:
   -h, --help     Print help
