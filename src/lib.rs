@@ -75,22 +75,10 @@ pub fn markdown_to_html(markdown: &str) -> String {
     html_output
 }
 
-/// ライブリロードのスクリプト。1 秒ごとに更新時刻を問い合わせ、変わっていたら再読み込みする。
-///
-/// JS の `{}` を `{{}}` と書かずに済むように、`format!` の外の定数にしている。
-const LIVE_RELOAD_SCRIPT: &str = r#"<script>
-let lastMtime = null;
-setInterval(async () => {
-  try {
-    const res = await fetch("/__skimd/mtime");
-    const mtime = await res.text();
-    if (lastMtime !== null && mtime !== lastMtime) location.reload();
-    lastMtime = mtime;
-  } catch {
-    // サーバーが止まっているときは、次の問い合わせを待つ
-  }
-}, 1000);
-</script>"#;
+// CSS と JS は、エディタで扱いやすいように別のファイルに書き、コンパイル時に埋め込む。
+// `format!` の外の定数なので、中の `{}` を `{{}}` と書かなくて済む。
+const PAGE_CSS: &str = include_str!("page.css");
+const LIVE_RELOAD_JS: &str = include_str!("live-reload.js");
 
 /// HTML の断片をページ全体で包む。タイトルには `file_name` を使う。
 #[must_use]
@@ -104,23 +92,14 @@ pub fn render_page(file_name: &str, html: &str) -> String {
 <title>{file_name}</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.9.0/github-markdown.min.css" integrity="sha512-Ouq1+UcR9ENXndFyd/YA9i+ETLJmX3WoaMBF/nDzdqJbipKGL/SAbkO+qjDoxfD/dhZs4ZqgR9vXkolrK77xmQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <style>
-.markdown-body {{
-  box-sizing: border-box;
-  min-width: 200px;
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 45px;
-}}
-@media (max-width: 767px) {{
-  .markdown-body {{ padding: 15px; }}
-}}
-</style>
+{PAGE_CSS}</style>
 </head>
 <body>
 <article class="markdown-body">
 {html}
 </article>
-{LIVE_RELOAD_SCRIPT}
+<script>
+{LIVE_RELOAD_JS}</script>
 </body>
 </html>"#
     )
