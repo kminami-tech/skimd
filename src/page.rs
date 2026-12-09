@@ -119,7 +119,18 @@ fn alert_class_and_title(kind: BlockQuoteKind) -> (&'static str, &'static str) {
 #[derive(Template)]
 #[template(path = "file_list.html")]
 struct FileListTemplate {
-    links: Vec<FileLink>,
+    tree: DirNode,
+}
+
+/// ファイル一覧の木の、1 つのディレクトリ。`templates/file_tree.html` で、中身を `<ul>` にする。
+///
+/// 中のディレクトリも `DirNode` なので、テンプレートの中で自分自身を描いて入れ子にする。
+#[derive(Template, Default)]
+#[template(path = "file_tree.html")]
+struct DirNode {
+    name: String,
+    dirs: Vec<DirNode>,
+    files: Vec<FileLink>,
 }
 
 /// ファイル一覧の 1 項目。
@@ -140,23 +151,42 @@ struct PageTemplate<'a> {
     html: &'a str,
 }
 
-/// ファイル一覧の HTML を作る。
+/// ファイル一覧の HTML を作る。ディレクトリごとに分けた木の形にし、ディレクトリを先に並べる。
 ///
-/// `files` はルートからの相対パス。`current`(開いているファイルの絶対パス)と同じ項目を目立たせる。
+/// `files` はルートからの相対パスで、名前順に並んでいること。`current`(開いているファイルの絶対パス)と同じ項目を目立たせる。
 #[must_use]
 pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> String {
-    let links = files
-        .iter()
-        .map(|file| {
-            let path = root.join(file);
-            FileLink {
-                href: url_path_of(&path),
-                name: file.to_string_lossy().into_owned(),
-                current: path == current,
+    let mut tree = DirNode::default();
+    for file in files {
+        let mut dir = &mut tree;
+        if let Some(parent) = file.parent() {
+            for component in parent {
+                let name = component.to_string_lossy();
+                // 名前順に並んでいるので、同じディレクトリの中身は続けて来る。最後のディレクトリだけ見ればよい
+                if dir.dirs.last().is_none_or(|last| last.name != name) {
+                    dir.dirs.push(DirNode {
+                        name: name.into_owned(),
+                        ..DirNode::default()
+                    });
+                }
+                dir = dir
+                    .dirs
+                    .last_mut()
+                    .expect("直前に確かめたか、足したので必ずある");
             }
-        })
-        .collect();
-    render(&FileListTemplate { links })
+        }
+        let path = root.join(file);
+        dir.files.push(FileLink {
+            href: url_path_of(&path),
+            name: file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            current: path == current,
+        });
+    }
+    render(&FileListTemplate { tree })
 }
 
 /// ファイル一覧と HTML の断片を、ページ全体で包む。タイトルには `file_name` を使う。
@@ -331,7 +361,38 @@ mod tests {
         let files = [PathBuf::from("a.md"), PathBuf::from("sub/名.md")];
         let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
         assert!(html.contains(r#"href="/r/a.md""#));
-        assert!(html.contains(r#"href="/r/sub/%E5%90%8D.md">sub/名.md</a>"#));
+        assert!(html.contains(r#"href="/r/sub/%E5%90%8D.md">名.md</a>"#));
+    }
+
+    #[test]
+    fn render_file_list_nests_files_in_directory() {
+        let files = [PathBuf::from("a.md"), PathBuf::from("sub/b.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
+        let sub = html.find("<summary>sub</summary>").unwrap();
+        let b = html.find(">b.md</a>").unwrap();
+        assert!(sub < b);
+        assert!(html[sub..b].contains("<ul>"));
+    }
+
+    #[test]
+    fn render_file_list_puts_directories_before_files() {
+        let files = [PathBuf::from("a.md"), PathBuf::from("z/b.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
+        assert!(html.find("<summary>z</summary>").unwrap() < html.find(">a.md</a>").unwrap());
+    }
+
+    #[test]
+    fn render_file_list_merges_files_in_same_directory() {
+        let files = [PathBuf::from("sub/a.md"), PathBuf::from("sub/b.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/sub/a.md"));
+        assert_eq!(html.matches("<summary>sub</summary>").count(), 1);
+    }
+
+    #[test]
+    fn render_file_list_opens_directories() {
+        let files = [PathBuf::from("sub/a.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/sub/a.md"));
+        assert!(html.contains("<details open><summary>sub</summary>"));
     }
 
     #[test]

@@ -1,0 +1,10 @@
+<ul>
+{% for dir in dirs -%}
+<li><details open><summary>{{ dir.name }}</summary>
+{{ dir|safe }}
+</details></li>
+{% endfor -%}
+{% for link in files -%}
+<li><a href="{{ link.href }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.name }}</a></li>
+{% endfor -%}
+</ul>
