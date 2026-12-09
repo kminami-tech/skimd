@@ -1,6 +1,6 @@
 <ul>
 {% for dir in dirs -%}
-<li><details open><summary>{{ dir.name }}</summary>
+<li><details{% if dir.open %} open{% endif %}><summary>{{ dir.name }}</summary>
 {{ dir|safe }}
 </details></li>
 {% endfor -%}

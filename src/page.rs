@@ -129,6 +129,8 @@ struct FileListTemplate {
 #[template(path = "file_tree.html")]
 struct DirNode {
     name: String,
+    /// 開いているファイルがこの中にあるときだけ開く。
+    open: bool,
     dirs: Vec<DirNode>,
     files: Vec<FileLink>,
 }
@@ -158,6 +160,8 @@ struct PageTemplate<'a> {
 pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> String {
     let mut tree = DirNode::default();
     for file in files {
+        let path = root.join(file);
+        let is_current = path == current;
         let mut dir = &mut tree;
         if let Some(parent) = file.parent() {
             for component in parent {
@@ -173,9 +177,9 @@ pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> Strin
                     .dirs
                     .last_mut()
                     .expect("直前に確かめたか、足したので必ずある");
+                dir.open |= is_current;
             }
         }
-        let path = root.join(file);
         dir.files.push(FileLink {
             href: url_path_of(&path),
             name: file
@@ -183,7 +187,7 @@ pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> Strin
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            current: path == current,
+            current: is_current,
         });
     }
     render(&FileListTemplate { tree })
@@ -389,10 +393,17 @@ mod tests {
     }
 
     #[test]
-    fn render_file_list_opens_directories() {
-        let files = [PathBuf::from("sub/a.md")];
-        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/sub/a.md"));
+    fn render_file_list_opens_only_directories_of_current_file() {
+        let files = [
+            PathBuf::from("other/b.md"),
+            PathBuf::from("sub/deep/a.md"),
+            PathBuf::from("sub/x/c.md"),
+        ];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/sub/deep/a.md"));
         assert!(html.contains("<details open><summary>sub</summary>"));
+        assert!(html.contains("<details open><summary>deep</summary>"));
+        assert!(html.contains("<details><summary>other</summary>"));
+        assert!(html.contains("<details><summary>x</summary>"));
     }
 
     #[test]
