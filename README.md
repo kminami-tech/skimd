@@ -97,6 +97,7 @@ mise run check                 # fmt、Clippy、テストをまとめて実行�
 cargo nextest run              # テストだけを実行する(cargo test ではない)
 cargo test --doc               # ドキュメントコメント内のコード例を実行する
 cargo run -- path/to/doc.md    # 手で動きを確かめる
+mise run install               # 今のコードで skimd をインストールし直す
 ```
 
 Clippy は `pedantic` まで有効にし、警告もエラーとして扱います。
