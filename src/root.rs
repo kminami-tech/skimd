@@ -1,46 +1,27 @@
 //! ルート(skimd に指定したディレクトリ)の中にある Markdown ファイルを探す。
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
+
+use ignore::WalkBuilder;
 
 /// ルートの配下にある `.md` を、ルートからの相対パスで、名前順に返す。
 ///
-/// - `.` で始まるファイルとディレクトリは除く(`.git` など)
-/// - シンボリックリンクはたどらない。リンクがループしていても止まるようにするため
-/// - 読めないディレクトリは飛ばす
-// ponytail: 開くたびに配下を全部たどる。node_modules や target のような大きいディレクトリがあると遅い。
-// 困ったら .gitignore に従って除く
+/// 次のものは除く。
+/// - ignore クレートが既定で除くもの。ripgrep と同じで、`.` で始まるものと、
+///   Git リポジトリの中で `.gitignore` などが無視するもの
+/// - シンボリックリンク
 #[must_use]
 pub fn markdown_files(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    collect_markdown_files(root, Path::new(""), &mut files);
+    let mut files: Vec<PathBuf> = WalkBuilder::new(root)
+        .build()
+        .flatten()
+        // シンボリックリンクの file_type はリンク自身のものなので、is_file にならない
+        .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
+        .filter_map(|entry| entry.path().strip_prefix(root).ok().map(Path::to_path_buf))
+        .filter(|path| is_markdown(path))
+        .collect();
     files.sort();
     files
-}
-
-/// `root.join(relative)` の中を調べ、見つけた `.md` の相対パスを `files` に足す。
-fn collect_markdown_files(root: &Path, relative: &Path, files: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(root.join(relative)) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let path = relative.join(&name);
-        // DirEntry::file_type はシンボリックリンクをたどらない。リンクは dir でも file でもない
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_dir() {
-            collect_markdown_files(root, &path, files);
-        } else if file_type.is_file() && is_markdown(&path) {
-            files.push(path);
-        }
-    }
 }
 
 /// 拡張子が `.md` なら `true`。
@@ -75,6 +56,12 @@ mod tests {
                 PathBuf::from("sub/名前.md"),
             ]
         );
+    }
+
+    #[test]
+    fn markdown_files_excludes_files_ignored_by_gitignore() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        assert!(!markdown_files(&root).contains(&PathBuf::from("ignored.md")));
     }
 
     #[test]
