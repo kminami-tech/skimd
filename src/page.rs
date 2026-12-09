@@ -1,6 +1,9 @@
 //! Markdown を、ブラウザに見せる HTML のページにする。ファイルもネットワークも扱わない。
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use askama::Template;
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Tag, TagEnd};
@@ -49,9 +52,56 @@ pub fn markdown_to_html(markdown: &str) -> String {
         Event::End(TagEnd::BlockQuote(Some(_))) => Event::Html("</div>\n".into()),
         _ => event,
     });
+    // 見出しの id は見出しの文字から作るので、終わりまで読んでから付けられるように、いったん集める
+    let mut events: Vec<Event> = parser.collect();
+    add_heading_ids(&mut events);
     let mut html_output = String::new();
-    pulldown_cmark::html::push_html(&mut html_output, parser);
+    pulldown_cmark::html::push_html(&mut html_output, events.into_iter());
     html_output
+}
+
+/// id のない見出しに、GitHub と同じ規則で id を付ける。目次のリンク(`[概要](#概要)`)で移動できるようにするため。
+///
+/// 同じ id が 2 回目以降に出たら、GitHub と同じく `-1`、`-2` を付ける。
+// ponytail: `# A`、`# A`、`# A-1` のように、番号を付けた id が別の見出しとぶつかる場合は区別しない。
+// GitHub(github-slugger)はぶつからない番号を探す。困ったらそれに合わせる
+fn add_heading_ids(events: &mut [Event]) {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for i in 0..events.len() {
+        if !matches!(events[i], Event::Start(Tag::Heading { id: None, .. })) {
+            continue;
+        }
+        let text: String = events[i + 1..]
+            .iter()
+            .take_while(|event| !matches!(event, Event::End(TagEnd::Heading(_))))
+            .filter_map(|event| match event {
+                Event::Text(text) | Event::Code(text) => Some(text.as_ref()),
+                _ => None,
+            })
+            .collect();
+        let slug = slugify(&text);
+        let count = seen.entry(slug.clone()).or_insert(0);
+        let unique = if *count == 0 {
+            slug
+        } else {
+            format!("{slug}-{count}")
+        };
+        *count += 1;
+        if let Event::Start(Tag::Heading { id, .. }) = &mut events[i] {
+            *id = Some(unique.into());
+        }
+    }
+}
+
+/// 見出しの文字を、GitHub と同じ規則で id にする。
+///
+/// 小文字にし、文字・数字・`-`・`_`・空白以外を消し、空白を `-` にする。日本語は文字なので残る。
+fn slugify(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
 }
 
 /// 注意書きの種類ごとの、CSS のクラス名の後半と、見出しの文字。
@@ -135,7 +185,7 @@ mod tests {
 
     #[test]
     fn markdown_to_html_converts_heading1_to_h1() {
-        assert_eq!(markdown_to_html("# Hello"), "<h1>Hello</h1>\n");
+        assert_eq!(markdown_to_html("# Hello"), "<h1 id=\"hello\">Hello</h1>\n");
     }
 
     #[test]
@@ -155,6 +205,26 @@ mod tests {
     #[test]
     fn markdown_to_html_converts_task_list_to_checkbox() {
         assert!(markdown_to_html("- [x] done").contains(r#"type="checkbox""#));
+    }
+
+    #[test]
+    fn markdown_to_html_gives_heading_id_like_github() {
+        let html = markdown_to_html("## Hello `World`!\n");
+        assert!(html.contains(r#"<h2 id="hello-world">"#));
+    }
+
+    #[test]
+    fn markdown_to_html_keeps_japanese_in_heading_id() {
+        let html = markdown_to_html("## 概要と、目的\n");
+        assert!(html.contains(r#"<h2 id="概要と目的">"#));
+    }
+
+    #[test]
+    fn markdown_to_html_numbers_duplicate_heading_ids() {
+        let html = markdown_to_html("# A\n# A\n# A\n");
+        assert!(html.contains(r#"id="a""#));
+        assert!(html.contains(r#"id="a-1""#));
+        assert!(html.contains(r#"id="a-2""#));
     }
 
     #[test]
