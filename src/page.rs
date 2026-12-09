@@ -1,9 +1,12 @@
 //! Markdown を、ブラウザに見せる HTML のページにする。ファイルもネットワークも扱わない。
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use askama::Template;
-use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
+use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Tag, TagEnd};
 
 use crate::url_path::url_path_of;
 
@@ -16,8 +19,14 @@ const MERMAID_INIT_JS: &str = include_str!("../static/mermaid-init.js");
 /// Markdown を HTML の断片に変換する。
 #[must_use]
 pub fn markdown_to_html(markdown: &str) -> String {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    // フロントマターはメタデータのブロックとして読み、push_html が出力しないので隠れる。
+    // GFM は `> [!NOTE]` のような注意書きを読むために立てる
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_GFM;
     // Mermaid のコードブロックは、Mermaid が図に描き直せるように `<pre class="mermaid">` で出す。
     // 終わりのイベントはどの言語でも同じ形なので、Mermaid の中にいるかを覚えておく。
     let mut in_mermaid = false;
@@ -30,18 +39,100 @@ pub fn markdown_to_html(markdown: &str) -> String {
             in_mermaid = false;
             Event::Html("</pre>\n".into())
         }
+        // 注意書きは、github-markdown-css が色を付けられるように、GitHub と同じ HTML にする
+        Event::Start(Tag::BlockQuote(Some(kind))) => {
+            let (class, title) = alert_class_and_title(kind);
+            Event::Html(
+                format!(
+                    "<div class=\"markdown-alert markdown-alert-{class}\">\n<p class=\"markdown-alert-title\">{title}</p>\n"
+                )
+                .into(),
+            )
+        }
+        Event::End(TagEnd::BlockQuote(Some(_))) => Event::Html("</div>\n".into()),
         _ => event,
     });
+    // 見出しの id は見出しの文字から作るので、終わりまで読んでから付けられるように、いったん集める
+    let mut events: Vec<Event> = parser.collect();
+    add_heading_ids(&mut events);
     let mut html_output = String::new();
-    pulldown_cmark::html::push_html(&mut html_output, parser);
+    pulldown_cmark::html::push_html(&mut html_output, events.into_iter());
     html_output
+}
+
+/// id のない見出しに、GitHub と同じ規則で id を付ける。目次のリンク(`[概要](#概要)`)で移動できるようにするため。
+///
+/// 同じ id が 2 回目以降に出たら、GitHub と同じく `-1`、`-2` を付ける。
+// ponytail: `# A`、`# A`、`# A-1` のように、番号を付けた id が別の見出しとぶつかる場合は区別しない。
+// GitHub(github-slugger)はぶつからない番号を探す。困ったらそれに合わせる
+fn add_heading_ids(events: &mut [Event]) {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for i in 0..events.len() {
+        if !matches!(events[i], Event::Start(Tag::Heading { id: None, .. })) {
+            continue;
+        }
+        let text: String = events[i + 1..]
+            .iter()
+            .take_while(|event| !matches!(event, Event::End(TagEnd::Heading(_))))
+            .filter_map(|event| match event {
+                Event::Text(text) | Event::Code(text) => Some(text.as_ref()),
+                _ => None,
+            })
+            .collect();
+        let slug = slugify(&text);
+        let count = seen.entry(slug.clone()).or_insert(0);
+        let unique = if *count == 0 {
+            slug
+        } else {
+            format!("{slug}-{count}")
+        };
+        *count += 1;
+        if let Event::Start(Tag::Heading { id, .. }) = &mut events[i] {
+            *id = Some(unique.into());
+        }
+    }
+}
+
+/// 見出しの文字を、GitHub と同じ規則で id にする。
+///
+/// 小文字にし、文字・数字・`-`・`_`・空白以外を消し、空白を `-` にする。日本語は文字なので残る。
+fn slugify(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+
+/// 注意書きの種類ごとの、CSS のクラス名の後半と、見出しの文字。
+fn alert_class_and_title(kind: BlockQuoteKind) -> (&'static str, &'static str) {
+    match kind {
+        BlockQuoteKind::Note => ("note", "Note"),
+        BlockQuoteKind::Tip => ("tip", "Tip"),
+        BlockQuoteKind::Important => ("important", "Important"),
+        BlockQuoteKind::Warning => ("warning", "Warning"),
+        BlockQuoteKind::Caution => ("caution", "Caution"),
+    }
 }
 
 /// ファイル一覧のテンプレート。`templates/file_list.html` で HTML にする。
 #[derive(Template)]
 #[template(path = "file_list.html")]
 struct FileListTemplate {
-    links: Vec<FileLink>,
+    tree: DirNode,
+}
+
+/// ファイル一覧の木の、1 つのディレクトリ。`templates/file_tree.html` で、中身を `<ul>` にする。
+///
+/// 中のディレクトリも `DirNode` なので、テンプレートの中で自分自身を描いて入れ子にする。
+#[derive(Template, Default)]
+#[template(path = "file_tree.html")]
+struct DirNode {
+    name: String,
+    /// 開いているファイルがこの中にあるときだけ開く。
+    open: bool,
+    dirs: Vec<DirNode>,
+    files: Vec<FileLink>,
 }
 
 /// ファイル一覧の 1 項目。
@@ -62,23 +153,44 @@ struct PageTemplate<'a> {
     html: &'a str,
 }
 
-/// ファイル一覧の HTML を作る。
+/// ファイル一覧の HTML を作る。ディレクトリごとに分けた木の形にし、ディレクトリを先に並べる。
 ///
-/// `files` はルートからの相対パス。`current`(開いているファイルの絶対パス)と同じ項目を目立たせる。
+/// `files` はルートからの相対パスで、名前順に並んでいること。`current`(開いているファイルの絶対パス)と同じ項目を目立たせる。
 #[must_use]
 pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> String {
-    let links = files
-        .iter()
-        .map(|file| {
-            let path = root.join(file);
-            FileLink {
-                href: url_path_of(&path),
-                name: file.to_string_lossy().into_owned(),
-                current: path == current,
+    let mut tree = DirNode::default();
+    for file in files {
+        let path = root.join(file);
+        let is_current = path == current;
+        let mut dir = &mut tree;
+        if let Some(parent) = file.parent() {
+            for component in parent {
+                let name = component.to_string_lossy();
+                // 名前順に並んでいるので、同じディレクトリの中身は続けて来る。最後のディレクトリだけ見ればよい
+                if dir.dirs.last().is_none_or(|last| last.name != name) {
+                    dir.dirs.push(DirNode {
+                        name: name.into_owned(),
+                        ..DirNode::default()
+                    });
+                }
+                dir = dir
+                    .dirs
+                    .last_mut()
+                    .expect("直前に確かめたか、足したので必ずある");
+                dir.open |= is_current;
             }
-        })
-        .collect();
-    render(&FileListTemplate { links })
+        }
+        dir.files.push(FileLink {
+            href: url_path_of(&path),
+            name: file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            current: is_current,
+        });
+    }
+    render(&FileListTemplate { tree })
 }
 
 /// ファイル一覧と HTML の断片を、ページ全体で包む。タイトルには `file_name` を使う。
@@ -107,7 +219,7 @@ mod tests {
 
     #[test]
     fn markdown_to_html_converts_heading1_to_h1() {
-        assert_eq!(markdown_to_html("# Hello"), "<h1>Hello</h1>\n");
+        assert_eq!(markdown_to_html("# Hello"), "<h1 id=\"hello\">Hello</h1>\n");
     }
 
     #[test]
@@ -127,6 +239,50 @@ mod tests {
     #[test]
     fn markdown_to_html_converts_task_list_to_checkbox() {
         assert!(markdown_to_html("- [x] done").contains(r#"type="checkbox""#));
+    }
+
+    #[test]
+    fn markdown_to_html_gives_heading_id_like_github() {
+        let html = markdown_to_html("## Hello `World`!\n");
+        assert!(html.contains(r#"<h2 id="hello-world">"#));
+    }
+
+    #[test]
+    fn markdown_to_html_keeps_japanese_in_heading_id() {
+        let html = markdown_to_html("## 概要と、目的\n");
+        assert!(html.contains(r#"<h2 id="概要と目的">"#));
+    }
+
+    #[test]
+    fn markdown_to_html_numbers_duplicate_heading_ids() {
+        let html = markdown_to_html("# A\n# A\n# A\n");
+        assert!(html.contains(r#"id="a""#));
+        assert!(html.contains(r#"id="a-1""#));
+        assert!(html.contains(r#"id="a-2""#));
+    }
+
+    #[test]
+    fn markdown_to_html_hides_front_matter() {
+        let html = markdown_to_html("---\ntitle: secret\n---\n# Hi\n");
+        assert!(!html.contains("secret"));
+        assert!(!html.contains("<hr"));
+        assert!(html.contains("Hi</h1>"));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_footnote() {
+        let html = markdown_to_html("a[^1]\n\n[^1]: note\n");
+        assert!(html.contains(r##"href="#1""##));
+        assert!(html.contains(r#"class="footnote-definition""#));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_alert_like_github() {
+        let html = markdown_to_html("> [!WARNING]\n> careful\n");
+        assert!(html.contains(r#"<div class="markdown-alert markdown-alert-warning">"#));
+        assert!(html.contains(r#"<p class="markdown-alert-title">Warning</p>"#));
+        assert!(html.contains("careful"));
+        assert!(!html.contains("blockquote"));
     }
 
     #[test]
@@ -209,7 +365,45 @@ mod tests {
         let files = [PathBuf::from("a.md"), PathBuf::from("sub/名.md")];
         let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
         assert!(html.contains(r#"href="/r/a.md""#));
-        assert!(html.contains(r#"href="/r/sub/%E5%90%8D.md">sub/名.md</a>"#));
+        assert!(html.contains(r#"href="/r/sub/%E5%90%8D.md">名.md</a>"#));
+    }
+
+    #[test]
+    fn render_file_list_nests_files_in_directory() {
+        let files = [PathBuf::from("a.md"), PathBuf::from("sub/b.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
+        let sub = html.find("<summary>sub</summary>").unwrap();
+        let b = html.find(">b.md</a>").unwrap();
+        assert!(sub < b);
+        assert!(html[sub..b].contains("<ul>"));
+    }
+
+    #[test]
+    fn render_file_list_puts_directories_before_files() {
+        let files = [PathBuf::from("a.md"), PathBuf::from("z/b.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
+        assert!(html.find("<summary>z</summary>").unwrap() < html.find(">a.md</a>").unwrap());
+    }
+
+    #[test]
+    fn render_file_list_merges_files_in_same_directory() {
+        let files = [PathBuf::from("sub/a.md"), PathBuf::from("sub/b.md")];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/sub/a.md"));
+        assert_eq!(html.matches("<summary>sub</summary>").count(), 1);
+    }
+
+    #[test]
+    fn render_file_list_opens_only_directories_of_current_file() {
+        let files = [
+            PathBuf::from("other/b.md"),
+            PathBuf::from("sub/deep/a.md"),
+            PathBuf::from("sub/x/c.md"),
+        ];
+        let html = render_file_list(Path::new("/r"), &files, Path::new("/r/sub/deep/a.md"));
+        assert!(html.contains("<details open><summary>sub</summary>"));
+        assert!(html.contains("<details open><summary>deep</summary>"));
+        assert!(html.contains("<details><summary>other</summary>"));
+        assert!(html.contains("<details><summary>x</summary>"));
     }
 
     #[test]

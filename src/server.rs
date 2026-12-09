@@ -211,7 +211,7 @@ mod tests {
         let dir = fixtures();
         let response = get(&dir, &dir.join("doc.md"));
         assert_eq!(response.status, 200);
-        assert!(body_text(response).contains("<h1>Hello</h1>"));
+        assert!(body_text(response).contains(">Hello</h1>"));
     }
 
     #[test]
@@ -231,7 +231,7 @@ mod tests {
         let response = get(&dir, &dir.join("sub/doc.md"));
         assert_eq!(response.status, 200);
         assert_eq!(response.content_type, "text/html; charset=utf-8");
-        assert!(body_text(response).contains("<h1>Sub</h1>"));
+        assert!(body_text(response).contains(">Sub</h1>"));
     }
 
     #[test]
@@ -239,7 +239,7 @@ mod tests {
         let dir = fixtures();
         let response = get(&dir.join("sub"), &dir.join("doc.md"));
         assert_eq!(response.status, 200);
-        assert!(body_text(response).contains("<h1>Hello</h1>"));
+        assert!(body_text(response).contains(">Hello</h1>"));
     }
 
     #[test]
@@ -249,7 +249,7 @@ mod tests {
         let url = format!("{}/sub/%E5%90%8D%E5%89%8D.md", url_path_of(&dir));
         let response = handle_request(&dir, &url);
         assert_eq!(response.status, 200);
-        assert!(body_text(response).contains("<h1>Name</h1>"));
+        assert!(body_text(response).contains(">Name</h1>"));
     }
 
     #[test]

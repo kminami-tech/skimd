@@ -34,6 +34,23 @@ body {
   list-style: none;
 }
 
+/* ディレクトリの中身は、少し右にずらす */
+.file-list ul ul {
+  padding-left: 12px;
+}
+
+/* ディレクトリの名前。押すと開いたり閉じたりする(<details> の働き) */
+.file-list summary {
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.file-list summary:hover {
+  background-color: rgba(127, 127, 127, 0.15);
+}
+
 .file-list a {
   display: block;
   padding: 4px 8px;
