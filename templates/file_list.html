@@ -1,0 +1,7 @@
+<nav class="file-list">
+<ul>
+{% for link in links -%}
+<li><a href="{{ link.href }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.name }}</a></li>
+{% endfor -%}
+</ul>
+</nav>

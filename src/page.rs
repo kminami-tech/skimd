@@ -1,16 +1,14 @@
 //! Markdown を、ブラウザに見せる HTML のページにする。ファイルもネットワークも扱わない。
 
-use std::{
-    fmt::Write,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
+use askama::Template;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
 
 use crate::url_path::url_path_of;
 
 // CSS と JS は、エディタで扱いやすいように別のファイルに書き、コンパイル時に埋め込む。
-// `format!` の外の定数なので、中の `{}` を `{{}}` と書かなくて済む。
+// `templates/page.html` から定数として参照する。
 const PAGE_CSS: &str = include_str!("../static/page.css");
 const LIVE_RELOAD_JS: &str = include_str!("../static/live-reload.js");
 const MERMAID_INIT_JS: &str = include_str!("../static/mermaid-init.js");
@@ -39,75 +37,68 @@ pub fn markdown_to_html(markdown: &str) -> String {
     html_output
 }
 
+/// ファイル一覧のテンプレート。`templates/file_list.html` で HTML にする。
+#[derive(Template)]
+#[template(path = "file_list.html")]
+struct FileListTemplate {
+    links: Vec<FileLink>,
+}
+
+/// ファイル一覧の 1 項目。
+struct FileLink {
+    href: String,
+    name: String,
+    current: bool,
+}
+
+/// ページ全体のテンプレート。`templates/page.html` で HTML にする。
+///
+/// 文字列は借りるだけなので、`'a` で「借りた文字列より長く生きない」と書く。
+#[derive(Template)]
+#[template(path = "page.html")]
+struct PageTemplate<'a> {
+    file_name: &'a str,
+    file_list: &'a str,
+    html: &'a str,
+}
+
 /// ファイル一覧の HTML を作る。
 ///
 /// `files` はルートからの相対パス。`current`(開いているファイルの絶対パス)と同じ項目を目立たせる。
 #[must_use]
 pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> String {
-    let mut html = String::from("<nav class=\"file-list\">\n<ul>\n");
-    for file in files {
-        let path = root.join(file);
-        let aria_current = if path == current {
-            r#" aria-current="page""#
-        } else {
-            ""
-        };
-        // href は url_path_of がエンコードするので、`"` や `<` が入ってもエスケープは要らない
-        // String への書き込みは失敗しないので、結果(fmt::Result)は捨ててよい
-        let _ = writeln!(
-            html,
-            "<li><a href=\"{}\"{aria_current}>{}</a></li>",
-            url_path_of(&path),
-            escape_html(&file.to_string_lossy())
-        );
-    }
-    html.push_str("</ul>\n</nav>");
-    html
+    let links = files
+        .iter()
+        .map(|file| {
+            let path = root.join(file);
+            FileLink {
+                href: url_path_of(&path),
+                name: file.to_string_lossy().into_owned(),
+                current: path == current,
+            }
+        })
+        .collect();
+    render(&FileListTemplate { links })
 }
 
 /// ファイル一覧と HTML の断片を、ページ全体で包む。タイトルには `file_name` を使う。
 #[must_use]
 pub fn render_page(file_name: &str, file_list: &str, html: &str) -> String {
-    let file_name = escape_html(file_name);
-    format!(
-        r#"<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="color-scheme" content="light dark">
-<title>{file_name}</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.9.0/github-markdown.min.css" integrity="sha512-Ouq1+UcR9ENXndFyd/YA9i+ETLJmX3WoaMBF/nDzdqJbipKGL/SAbkO+qjDoxfD/dhZs4ZqgR9vXkolrK77xmQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/github.min.css" integrity="sha512-0aPQyyeZrWj9sCA46UlmWgKOP0mUipLQ6OZXu8l4IcAmD2u31EPEy9VcIMvl7SoAaKe8bLXZhYoMaE/in+gcgA==" crossorigin="anonymous" referrerpolicy="no-referrer" media="(prefers-color-scheme: light)">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/github-dark.min.css" integrity="sha512-rO+olRTkcf304DQBxSWxln8JXCzTHlKnIdnMUwYvQa9/Jd4cQaNkItIUj6Z4nvW1dqK0SKXLbn9h4KwZTNtAyw==" crossorigin="anonymous" referrerpolicy="no-referrer" media="(prefers-color-scheme: dark)">
-<style>
-{PAGE_CSS}</style>
-</head>
-<body>
-<div class="layout">
-{file_list}
-<article class="markdown-body">
-{html}
-</article>
-</div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js" integrity="sha512-gzqHAlI1hVdzJ4wiQj/MkppDr6zgEdCoBsrXKRidcaZsSPvNQ3Fy5p7PpMt/8mltxTxMHj1Ur5NWbJdqIfpxgA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script>hljs.highlightAll();</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/12.4.1/mermaid.min.js" integrity="sha512-emFFPYePijlf582lkUxroFFhHkTnsz9HvemlDA4i1TS2G+LX12HVNMoCOnEP2x/Quu8rtcXXKNOnFLWoyI2Uyw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script>
-{MERMAID_INIT_JS}</script>
-<script>
-{LIVE_RELOAD_JS}</script>
-</body>
-</html>"#
-    )
+    render(&PageTemplate {
+        file_name,
+        file_list,
+        html,
+    })
 }
 
-/// HTML のタグの中身として埋め込めるように、`&`、`<`、`>` をエスケープする。
+/// テンプレートを文字列にする。
 ///
-/// `&` を最初に置き換える。後にすると、`&lt;` の `&` まで `&amp;` になってしまう。
-fn escape_html(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+/// askama が失敗するのは、埋め込む値の `Display` が失敗したときだけ。
+/// ここで埋め込むのは文字列と真偽値だけで、失敗しないので、エラーは起きないものとして扱う。
+fn render(template: &impl Template) -> String {
+    template
+        .render()
+        .expect("文字列と真偽値だけを埋め込むテンプレートは失敗しない")
 }
 
 #[cfg(test)]
@@ -147,12 +138,12 @@ mod tests {
 
     #[test]
     fn render_page_escapes_title() {
-        assert!(render_page("<b>.md", "", "").contains("<title>&lt;b&gt;.md</title>"));
+        assert!(render_page("<b>.md", "", "").contains("<title>&#60;b&#62;.md</title>"));
     }
 
     #[test]
     fn render_page_escapes_ampersand_in_title_only_once() {
-        assert!(render_page("a&b<c.md", "", "").contains("<title>a&amp;b&lt;c.md</title>"));
+        assert!(render_page("a&b<c.md", "", "").contains("<title>a&#38;b&#60;c.md</title>"));
     }
 
     #[test]
@@ -233,6 +224,6 @@ mod tests {
     fn render_file_list_escapes_file_name() {
         let files = [PathBuf::from("<b>.md")];
         let html = render_file_list(Path::new("/r"), &files, Path::new("/r/x.md"));
-        assert!(html.contains(">&lt;b&gt;.md</a>"));
+        assert!(html.contains(">&#60;b&#62;.md</a>"));
     }
 }
