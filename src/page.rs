@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use askama::Template;
-use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
+use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Tag, TagEnd};
 
 use crate::url_path::url_path_of;
 
@@ -16,8 +16,14 @@ const MERMAID_INIT_JS: &str = include_str!("../static/mermaid-init.js");
 /// Markdown を HTML の断片に変換する。
 #[must_use]
 pub fn markdown_to_html(markdown: &str) -> String {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    // フロントマターはメタデータのブロックとして読み、push_html が出力しないので隠れる。
+    // GFM は `> [!NOTE]` のような注意書きを読むために立てる
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_GFM;
     // Mermaid のコードブロックは、Mermaid が図に描き直せるように `<pre class="mermaid">` で出す。
     // 終わりのイベントはどの言語でも同じ形なので、Mermaid の中にいるかを覚えておく。
     let mut in_mermaid = false;
@@ -30,11 +36,33 @@ pub fn markdown_to_html(markdown: &str) -> String {
             in_mermaid = false;
             Event::Html("</pre>\n".into())
         }
+        // 注意書きは、github-markdown-css が色を付けられるように、GitHub と同じ HTML にする
+        Event::Start(Tag::BlockQuote(Some(kind))) => {
+            let (class, title) = alert_class_and_title(kind);
+            Event::Html(
+                format!(
+                    "<div class=\"markdown-alert markdown-alert-{class}\">\n<p class=\"markdown-alert-title\">{title}</p>\n"
+                )
+                .into(),
+            )
+        }
+        Event::End(TagEnd::BlockQuote(Some(_))) => Event::Html("</div>\n".into()),
         _ => event,
     });
     let mut html_output = String::new();
     pulldown_cmark::html::push_html(&mut html_output, parser);
     html_output
+}
+
+/// 注意書きの種類ごとの、CSS のクラス名の後半と、見出しの文字。
+fn alert_class_and_title(kind: BlockQuoteKind) -> (&'static str, &'static str) {
+    match kind {
+        BlockQuoteKind::Note => ("note", "Note"),
+        BlockQuoteKind::Tip => ("tip", "Tip"),
+        BlockQuoteKind::Important => ("important", "Important"),
+        BlockQuoteKind::Warning => ("warning", "Warning"),
+        BlockQuoteKind::Caution => ("caution", "Caution"),
+    }
 }
 
 /// ファイル一覧のテンプレート。`templates/file_list.html` で HTML にする。
@@ -127,6 +155,30 @@ mod tests {
     #[test]
     fn markdown_to_html_converts_task_list_to_checkbox() {
         assert!(markdown_to_html("- [x] done").contains(r#"type="checkbox""#));
+    }
+
+    #[test]
+    fn markdown_to_html_hides_front_matter() {
+        let html = markdown_to_html("---\ntitle: secret\n---\n# Hi\n");
+        assert!(!html.contains("secret"));
+        assert!(!html.contains("<hr"));
+        assert!(html.contains("Hi</h1>"));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_footnote() {
+        let html = markdown_to_html("a[^1]\n\n[^1]: note\n");
+        assert!(html.contains(r##"href="#1""##));
+        assert!(html.contains(r#"class="footnote-definition""#));
+    }
+
+    #[test]
+    fn markdown_to_html_converts_alert_like_github() {
+        let html = markdown_to_html("> [!WARNING]\n> careful\n");
+        assert!(html.contains(r#"<div class="markdown-alert markdown-alert-warning">"#));
+        assert!(html.contains(r#"<p class="markdown-alert-title">Warning</p>"#));
+        assert!(html.contains("careful"));
+        assert!(!html.contains("blockquote"));
     }
 
     #[test]
