@@ -19,3 +19,7 @@ run = [
   "cargo clippy --all-targets -- -D warnings",
   "cargo nextest run",
 ]
+
+[tasks.install]
+description = "今チェックアウトしているコードで skimd をインストールし直す"
+run = "cargo install --path ."
