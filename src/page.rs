@@ -14,9 +14,6 @@ use crate::url_path::url_path_of;
 // `templates/page.html` から定数として参照する。
 const PAGE_CSS: &str = include_str!("../static/page.css");
 const PAGE_JS: &str = include_str!("../static/page.js");
-// htmx は CDN から読まず、ページに直接入れる(ADR 0010)
-const HTMX_JS: &str = include_str!("../static/vendor/htmx-2.0.11.min.js");
-const HTMX_SSE_JS: &str = include_str!("../static/vendor/htmx-ext-sse-2.2.4.min.js");
 
 /// Markdown を HTML の断片に変換する。
 #[must_use]
@@ -330,8 +327,22 @@ mod tests {
     }
 
     #[test]
-    fn render_page_links_github_markdown_css() {
-        assert!(render_page(Path::new("/doc.md"), "", "").contains("github-markdown-css/5.9.0/"));
+    fn render_page_loads_libraries_from_assets() {
+        let page = render_page(Path::new("/doc.md"), "", "");
+        for prefix in [
+            "/assets/github-markdown-css-",
+            "/assets/highlight.js-",
+            "/assets/mermaid-",
+            "/assets/htmx-",
+            "/assets/htmx-ext-sse-",
+        ] {
+            assert!(page.contains(prefix), "{prefix} がない");
+        }
+    }
+
+    #[test]
+    fn render_page_loads_nothing_from_network() {
+        assert!(!render_page(Path::new("/doc.md"), "", "").contains("https://"));
     }
 
     #[test]
@@ -350,16 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn render_page_loads_highlight_js() {
-        assert!(render_page(Path::new("/doc.md"), "", "").contains("highlight.js/11.12.0/"));
-    }
-
-    #[test]
-    fn render_page_loads_mermaid() {
-        assert!(render_page(Path::new("/doc.md"), "", "").contains("mermaid/12.4.1/"));
-    }
-
-    #[test]
     fn render_page_connects_to_change_events_of_document() {
         let page = render_page(Path::new("/docs/名前.md"), "", "");
         assert!(page.contains(r#"sse-connect="/events/docs/%E5%90%8D%E5%89%8D.md""#));
@@ -371,13 +372,6 @@ mod tests {
         assert!(page.contains(r#"hx-get="/view/doc.md""#));
         assert!(page.contains(r#"hx-trigger="sse:change"#));
         assert!(page.contains(r#"hx-select="article""#));
-    }
-
-    #[test]
-    fn render_page_embeds_htmx_instead_of_loading_from_cdn() {
-        let page = render_page(Path::new("/doc.md"), "", "");
-        assert!(page.contains(r#"htmx.defineExtension("sse""#));
-        assert!(!page.contains("htmx.org"));
     }
 
     #[test]

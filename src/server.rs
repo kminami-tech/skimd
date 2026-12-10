@@ -7,6 +7,7 @@
 //! | `/view/` + パス | `.md` のプレビュー |
 //! | `/files/` + パス | ファイルそのもの(画像など) |
 //! | `/events/` + パス | そのファイルの変更の通知(SSE) |
+//! | `/assets/` + ファイル名 | 埋め込んだ CSS と JS のライブラリ(ADR 0012) |
 
 use std::{
     convert::Infallible,
@@ -84,6 +85,7 @@ fn app(root: PathBuf) -> Router {
         .route("/view/{*path}", get(view))
         .route("/files/{*path}", get(file))
         .route("/events/{*path}", get(events))
+        .route("/assets/{name}", get(asset))
         .with_state(Arc::new(root))
 }
 
@@ -154,6 +156,60 @@ async fn events(
         Ok(Event::default().event("change").data("changed"))
     });
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+}
+
+/// `static/vendor/` のファイルを、ファイル名と Content-Type と一緒に埋め込む。
+macro_rules! vendor {
+    ($name:literal, $content_type:literal) => {
+        (
+            $name,
+            $content_type,
+            include_bytes!(concat!("../static/vendor/", $name)).as_slice(),
+        )
+    };
+}
+
+/// `/assets/` から返すライブラリの配布物(ADR 0012)。ファイル名にバージョンを入れてある。
+const ASSETS: &[(&str, &str, &[u8])] = &[
+    vendor!(
+        "github-markdown-css-5.9.0.min.css",
+        "text/css; charset=utf-8"
+    ),
+    vendor!(
+        "highlight.js-11.12.0-github.min.css",
+        "text/css; charset=utf-8"
+    ),
+    vendor!(
+        "highlight.js-11.12.0-github-dark.min.css",
+        "text/css; charset=utf-8"
+    ),
+    vendor!(
+        "highlight.js-11.12.0.min.js",
+        "text/javascript; charset=utf-8"
+    ),
+    vendor!("mermaid-12.4.1.min.js", "text/javascript; charset=utf-8"),
+    vendor!("htmx-2.0.11.min.js", "text/javascript; charset=utf-8"),
+    vendor!(
+        "htmx-ext-sse-2.2.4.min.js",
+        "text/javascript; charset=utf-8"
+    ),
+];
+
+/// 埋め込んだライブラリを返す。ファイル名にバージョンが入っていて中身が変わらないので、ブラウザに長くキャッシュさせる。
+async fn asset(
+    extract::Path(name): extract::Path<String>,
+) -> Result<impl IntoResponse, StatusCode> {
+    let (_, content_type, body) = ASSETS
+        .iter()
+        .find(|(asset_name, ..)| *asset_name == name)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, *content_type),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        *body,
+    ))
 }
 
 fn content_type_of(path: &Path) -> &'static str {
@@ -393,6 +449,44 @@ mod tests {
         let dir = fixtures();
         let response = get(&dir, &url("/events", &dir.join("img.png"))).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn assets_returns_embedded_file_with_long_cache() {
+        let response = get(&fixtures(), "/assets/htmx-2.0.11.min.js").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(content_type(&response), "text/javascript; charset=utf-8");
+        assert!(
+            response.headers()[header::CACHE_CONTROL]
+                .to_str()
+                .unwrap()
+                .contains("immutable")
+        );
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("static/vendor/htmx-2.0.11.min.js");
+        assert_eq!(body, fs::read(file).unwrap());
+    }
+
+    #[tokio::test]
+    async fn assets_rejects_unknown_name() {
+        let response = get(&fixtures(), "/assets/no-such-file.js").await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn assets_serves_every_file_the_page_references() {
+        let dir = fixtures();
+        let page = body_text(get(&dir, &url("/view", &dir.join("doc.md"))).await).await;
+        let names: Vec<&str> = page
+            .split("\"/assets/")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap())
+            .collect();
+        assert!(names.len() >= 5, "{names:?}");
+        for name in names {
+            let response = get(&dir, &format!("/assets/{name}")).await;
+            assert_eq!(response.status(), StatusCode::OK, "{name}");
+        }
     }
 
     /// 空のディレクトリを作り、その中の `doc.md` を見張る。知らせが来ると、受け手に `()` が届く。
