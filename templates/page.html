@@ -5,9 +5,9 @@
 <meta name="color-scheme" content="light dark">
 <meta name="htmx-config" content='{"responseHandling": [{"code": ".*", "swap": true}]}'>
 <title>{{ file_name }}</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.9.0/github-markdown.min.css" integrity="sha512-Ouq1+UcR9ENXndFyd/YA9i+ETLJmX3WoaMBF/nDzdqJbipKGL/SAbkO+qjDoxfD/dhZs4ZqgR9vXkolrK77xmQ==" crossorigin="anonymous" referrerpolicy="no-referrer">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/github.min.css" integrity="sha512-0aPQyyeZrWj9sCA46UlmWgKOP0mUipLQ6OZXu8l4IcAmD2u31EPEy9VcIMvl7SoAaKe8bLXZhYoMaE/in+gcgA==" crossorigin="anonymous" referrerpolicy="no-referrer" media="(prefers-color-scheme: light)">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/github-dark.min.css" integrity="sha512-rO+olRTkcf304DQBxSWxln8JXCzTHlKnIdnMUwYvQa9/Jd4cQaNkItIUj6Z4nvW1dqK0SKXLbn9h4KwZTNtAyw==" crossorigin="anonymous" referrerpolicy="no-referrer" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/assets/github-markdown-css-5.9.0.min.css">
+<link rel="stylesheet" href="/assets/highlight.js-11.12.0-github.min.css" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="/assets/highlight.js-11.12.0-github-dark.min.css" media="(prefers-color-scheme: dark)">
 <style>
 {{ PAGE_CSS|safe }}</style>
 </head>
@@ -18,12 +18,10 @@
 {{ html|safe }}
 </article>
 </div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js" integrity="sha512-gzqHAlI1hVdzJ4wiQj/MkppDr6zgEdCoBsrXKRidcaZsSPvNQ3Fy5p7PpMt/8mltxTxMHj1Ur5NWbJdqIfpxgA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/12.4.1/mermaid.min.js" integrity="sha512-emFFPYePijlf582lkUxroFFhHkTnsz9HvemlDA4i1TS2G+LX12HVNMoCOnEP2x/Quu8rtcXXKNOnFLWoyI2Uyw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script>
-{{ HTMX_JS|safe }}</script>
-<script>
-{{ HTMX_SSE_JS|safe }}</script>
+<script src="/assets/highlight.js-11.12.0.min.js"></script>
+<script src="/assets/mermaid-12.4.1.min.js"></script>
+<script src="/assets/htmx-2.0.11.min.js"></script>
+<script src="/assets/htmx-ext-sse-2.2.4.min.js"></script>
 <script>
 {{ PAGE_JS|safe }}</script>
 </body>

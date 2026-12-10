@@ -19,7 +19,7 @@ skimd doc.md
 - **Mermaid**: ` ```mermaid ` のコードブロックを、[Mermaid](https://mermaid.js.org/) で図として表示します
 - **GitHub の拡張記法**: 表、取り消し線、チェックボックス付きのリスト、脚注、注意書き(`> [!NOTE]` など)。フロントマターは表示しません
 
-CSS と JS は CDN から読み込むので、表示にはインターネットへの接続が必要です。
+CSS と JS はバイナリに埋め込んであるので、インターネットにつながっていなくても表示できます。
 
 ## 使い方
 
@@ -53,6 +53,7 @@ skimd path/to/docs/    # ディレクトリを開く(README.md、なければ一
 | [0009](docs/adr/0009-notify-file-changes-via-sse-on-axum.md) | ライブリロードは notify で変更を検知して SSE で知らせ、サーバーは axum + tokio にする |
 | [0010](docs/adr/0010-swap-article-with-embedded-htmx.md) | 変更の通知を受けたら、埋め込んだ htmx で本文だけを差し替える |
 | [0011](docs/adr/0011-split-urls-into-view-files-and-events.md) | URL の先頭を `/view/`、`/files/`、`/events/` に分け、axum のルーターで振り分ける |
+| [0012](docs/adr/0012-vendor-frontend-libraries-and-serve-from-assets.md) | CSS と JS のライブラリは配布物を手でコピーして埋め込み、`/assets/` から返す |
 
 ADR にするほどではない仕様は [`docs/spec.md`](docs/spec.md) にあります。やることは [GitHub の issue](https://github.com/kminami-tech/skimd/issues) で管理しています。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
 
@@ -65,19 +66,20 @@ src/
 ├── page.rs     # Markdown を HTML のページにする。ファイルもネットワークも扱わない
 └── server.rs   # ブラウザからのリクエストに答える
 static/         # ページに埋め込む CSS と JS(include_str! でコンパイル時に埋め込む)
-└── vendor/     # htmx と SSE 拡張(npm の配布物をそのまま置いたもの)
+└── vendor/     # CSS と JS のライブラリの配布物とライセンス文(手でコピーしたもの。ADR 0012)
 tests/
 ├── cli.rs      # バイナリを起動する結合テスト
 └── fixtures/   # テスト用のドキュメントと画像
 ```
 
-サーバーが返すのは、次の 3 種類です。
+サーバーが返すのは、次の 4 種類です。
 
 | URL | 返すもの |
 | --- | --- |
 | `/view/` + ファイルの絶対パス | `.md` のプレビュー。`.md` 以外は `/files/` にリダイレクトする |
 | `/files/` + ファイルの絶対パス | ファイルそのもの(画像など)。ルートの外は画像だけ |
 | `/events/` + ファイルの絶対パス | そのファイルの変更の通知(SSE)。ページはこれを受けて本文だけを差し替える |
+| `/assets/` + ファイル名 | 埋め込んだ CSS と JS のライブラリ |
 
 振り分けは axum のルーター(`server.rs` の `app`)に書いてあります。テストはルーターに直接リクエストを送るので、ネットワークを使いません。
 
