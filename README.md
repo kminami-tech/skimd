@@ -36,10 +36,22 @@ skimd path/to/doc.md   # ファイルを開く
 skimd path/to/docs/    # ディレクトリを開く(README.md、なければ一覧の先頭を表示)
 ```
 
-- `127.0.0.1` の空いているポートでサーバーを起動し、ブラウザでプレビューを開きます。開いた URL はターミナルにも表示されます
+- `127.0.0.1` の空いているポートでサーバーをバックグラウンドで起動し、ブラウザでプレビューを開きます。コマンドはすぐ戻るので、Claude Code などのエージェントから呼んでも止まりません
+- ターミナルには、サーバーの ID と、開いた URL が表示されます
+- 同じディレクトリのサーバーが動いていれば、新しく起動せずにそのサーバーで開きます
 - ブラウザが開かないときは、表示された URL を手で開いてください。WSL2 から実行した場合は、Windows 側のブラウザが開きます
-- 終了するときは Ctrl+C を押します
+- Linux(WSL2 を含む)で動きます
 - 存在しないファイルを渡すと、エラーメッセージを出して終了コード 1 で終わります
+
+### サーバーの一覧と停止
+
+```bash
+skimd list            # 動いているサーバーの ID、URL、ディレクトリを並べる
+skimd stop a3f9       # ID を指定して止める
+skimd stop --all      # すべて止める
+```
+
+`list` や `stop` という名前のディレクトリを開くときは、`skimd ./list` のように書きます。
 
 ## 設計判断
 
@@ -54,6 +66,7 @@ skimd path/to/docs/    # ディレクトリを開く(README.md、なければ一
 | [0010](docs/adr/0010-swap-article-with-embedded-htmx.md) | 変更の通知を受けたら、埋め込んだ htmx で本文だけを差し替える |
 | [0011](docs/adr/0011-split-urls-into-view-files-and-events.md) | URL の先頭を `/view/`、`/files/`、`/events/` に分け、axum のルーターで振り分ける |
 | [0012](docs/adr/0012-vendor-frontend-libraries-and-serve-from-assets.md) | CSS と JS のライブラリは配布物を手でコピーして埋め込み、`/assets/` から返す |
+| [0013](docs/adr/0013-run-server-in-background-with-record-files.md) | サーバーは自分自身を起動し直してバックグラウンドで動かし、記録のファイルで一覧と停止を行う |
 
 ADR にするほどではない仕様は [`docs/spec.md`](docs/spec.md) にあります。やることは [GitHub の issue](https://github.com/kminami-tech/skimd/issues) で管理しています。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
 
@@ -62,8 +75,9 @@ ADR にするほどではない仕様は [`docs/spec.md`](docs/spec.md) にあ�
 ```text
 src/
 ├── main.rs     # 入口。引数を解析して lib を呼ぶだけ
-├── lib.rs      # CLI の定義と、全体の流れ(確かめる → サーバーを作る → ブラウザを開く → 配信する)
+├── lib.rs      # CLI の定義と、全体の流れ(確かめる → サーバーをバックグラウンドで起動する、または使い回す → ブラウザを開く)
 ├── page.rs     # Markdown を HTML のページにする。ファイルもネットワークも扱わない
+├── record.rs   # バックグラウンドで動くサーバーの記録(書く、読む、生きているか確かめる、止める)
 └── server.rs   # ブラウザからのリクエストに答える
 static/         # ページに埋め込む CSS と JS(include_str! でコンパイル時に埋め込む)
 └── vendor/     # CSS と JS のライブラリの配布物とライセンス文(手でコピーしたもの。ADR 0012)
