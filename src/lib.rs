@@ -29,7 +29,7 @@ pub struct Cli {
 /// ディレクトリに Markdown ファイルが 1 つもないとき、サーバーを起動できないときにエラーを返す。
 pub fn run(cli: &Cli) -> anyhow::Result<()> {
     anyhow::ensure!(cli.path.exists(), "{} not found", cli.path.display());
-    // URL のパスはファイルの絶対パスなので(ADR 0004)、絶対パスにしておく
+    // URL にはファイルの絶対パスを入れるので(ADR 0011)、絶対パスにしておく
     let path = cli.path.canonicalize()?;
 
     let (root, start) = if path.is_dir() {
@@ -55,8 +55,7 @@ pub fn run(cli: &Cli) -> anyhow::Result<()> {
         eprintln!("failed to open browser: {e}. Open {url} manually.");
     }
 
-    server.serve(&root);
-    Ok(())
+    server.serve(&root)
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ skimd doc.md
 - **ファイル一覧**: ディレクトリを指定すると、配下の Markdown をディレクトリごとの木の形で左に並べ、クリックで切り替えて表示します。`.gitignore` などで Git が無視するファイルは並べません
 - **リンク**: 別の `.md` へのリンクを開くと、そのファイルもプレビューで表示します。見出しには GitHub と同じ規則で `id` を付けるので、`[概要](#概要)` のような目次のリンクで移動できます
 - **GitHub 風の見た目**: [github-markdown-css](https://github.com/sindresorhus/github-markdown-css) を使います。OS の設定に合わせてダークモードにも切り替わります
-- **ライブリロード**: ファイルを保存すると、約 1 秒で表示が変わります。ファイルが消えたときはエラーを表示し、ファイルが戻れば表示も戻ります
+- **ライブリロード**: ファイルを保存すると、すぐに本文だけが変わります。スクロール位置はそのまま残ります。ファイルが消えたときはエラーを表示し、ファイルが戻れば表示も戻ります
 - **画像**: `![](img.png)` や `![](../images/a.png)` のような相対パスの画像を表示します
 - **コードの色付け**: [highlight.js](https://highlightjs.org/) で、コードブロックに言語ごとの色を付けます
 - **Mermaid**: ` ```mermaid ` のコードブロックを、[Mermaid](https://mermaid.js.org/) で図として表示します
@@ -48,8 +48,11 @@ skimd path/to/docs/    # ディレクトリを開く(README.md、なければ一
 | ADR | 決めたこと |
 | --- | --- |
 | [0001](docs/adr/0001-preview-in-browser-via-local-server.md) | ターミナルに表示するのではなく、ローカルサーバーを立ててブラウザでプレビューする |
-| [0002](docs/adr/0002-use-sync-tiny-http-server.md) | サーバーには axum ではなく、同期処理の tiny_http を使う。ライブリロードはブラウザからのポーリングで実現する |
+| [0002](docs/adr/0002-use-sync-tiny-http-server.md) | (ADR 0009 で置き換え済み)サーバーには axum ではなく、同期処理の tiny_http を使う。ライブリロードはブラウザからのポーリングで実現する |
 | [0003](docs/adr/0003-serve-images-outside-document-directory.md) | ドキュメントのディレクトリの中はすべて配信し、外は画像ファイルだけ配信する |
+| [0009](docs/adr/0009-notify-file-changes-via-sse-on-axum.md) | ライブリロードは notify で変更を検知して SSE で知らせ、サーバーは axum + tokio にする |
+| [0010](docs/adr/0010-swap-article-with-embedded-htmx.md) | 変更の通知を受けたら、埋め込んだ htmx で本文だけを差し替える |
+| [0011](docs/adr/0011-split-urls-into-view-files-and-events.md) | URL の先頭を `/view/`、`/files/`、`/events/` に分け、axum のルーターで振り分ける |
 
 ADR にするほどではない仕様は [`docs/spec.md`](docs/spec.md) にあります。やることは [GitHub の issue](https://github.com/kminami-tech/skimd/issues) で管理しています。用語は [`GLOSSARY.md`](GLOSSARY.md) で定義しています。
 
@@ -62,6 +65,7 @@ src/
 ├── page.rs     # Markdown を HTML のページにする。ファイルもネットワークも扱わない
 └── server.rs   # ブラウザからのリクエストに答える
 static/         # ページに埋め込む CSS と JS(include_str! でコンパイル時に埋め込む)
+└── vendor/     # htmx と SSE 拡張(npm の配布物をそのまま置いたもの)
 tests/
 ├── cli.rs      # バイナリを起動する結合テスト
 └── fixtures/   # テスト用のドキュメントと画像
@@ -69,13 +73,13 @@ tests/
 
 サーバーが返すのは、次の 3 種類です。
 
-| パス | 返すもの |
+| URL | 返すもの |
 | --- | --- |
-| `/` | ドキュメントのプレビュー |
-| `/__skimd/mtime` | ドキュメントの更新時刻。ページ内のスクリプトが 1 秒ごとに問い合わせ、変わっていたら再読み込みする |
-| それ以外 | ドキュメントのディレクトリからの相対パスにあるファイル(画像など) |
+| `/view/` + ファイルの絶対パス | `.md` のプレビュー。`.md` 以外は `/files/` にリダイレクトする |
+| `/files/` + ファイルの絶対パス | ファイルそのもの(画像など)。ルートの外は画像だけ |
+| `/events/` + ファイルの絶対パス | そのファイルの変更の通知(SSE)。ページはこれを受けて本文だけを差し替える |
 
-リクエストの処理は「パスを受け取ってレスポンスを返す関数」(`handle_request`)にしてあり、ネットワークを使わずに単体テストできます。
+振り分けは axum のルーター(`server.rs` の `app`)に書いてあります。テストはルーターに直接リクエストを送るので、ネットワークを使いません。
 
 ## 開発
 
