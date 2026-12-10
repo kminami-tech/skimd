@@ -65,6 +65,12 @@ pub fn markdown_to_html(markdown: &str) -> String {
 /// id のない見出しに、GitHub と同じ規則で id を付ける。目次のリンク(`[概要](#概要)`)で移動できるようにするため。
 ///
 /// 同じ id が 2 回目以降に出たら、GitHub と同じく `-1`、`-2` を付ける。
+///
+/// id がすでにある見出しには付けない。今は `ENABLE_HEADING_ATTRIBUTES` を立てていないので、
+/// 見出しはいつも id なしで届く。立てて `# 見出し {#custom-id}` が使えるようになったときに、
+/// 自分で指定した id を上書きしないための備え。
+// TODO: `ENABLE_HEADING_ATTRIBUTES` を立てるときは、自分で指定した id も `seen` に数える。
+// 今のままだと、`# 概要 {#a}` と `# A` が、どちらも id="a" になってぶつかる
 // ponytail: `# A`、`# A`、`# A-1` のように、番号を付けた id が別の見出しとぶつかる場合は区別しない。
 // GitHub(github-slugger)はぶつからない番号を探す。困ったらそれに合わせる
 fn add_heading_ids(events: &mut [Event]) {
