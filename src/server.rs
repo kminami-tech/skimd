@@ -12,7 +12,6 @@
 use std::{
     convert::Infallible,
     fs,
-    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -35,10 +34,16 @@ use crate::{
     url_path::url_path_of,
 };
 
+/// `port` で動くサーバーで、`path` のファイルのプレビューを開く URL。`path` は絶対パスで渡す。
+#[must_use]
+pub fn url(port: u16, path: &Path) -> String {
+    format!("http://127.0.0.1:{port}/view{}", url_path_of(path))
+}
+
 /// プレビューを配信するサーバー(ADR 0009)。
 pub struct Server {
     listener: std::net::TcpListener,
-    addr: SocketAddr,
+    port: u16,
 }
 
 impl Server {
@@ -51,15 +56,14 @@ impl Server {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         // tokio に渡すには、ノンブロッキングにしておく必要がある
         listener.set_nonblocking(true)?;
-        let addr = listener.local_addr()?;
-        Ok(Self { listener, addr })
+        let port = listener.local_addr()?.port();
+        Ok(Self { listener, port })
     }
 
-    /// `path` のファイルのプレビューをブラウザで開く URL。OS が選んだポートを含む。
-    /// `path` は絶対パスで渡す。
+    /// OS が選んだポート。
     #[must_use]
-    pub fn url(&self, path: &Path) -> String {
-        format!("http://{}/view{}", self.addr, url_path_of(path))
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     /// リクエストに答え続ける。サーバーが止まるまで戻らない。
