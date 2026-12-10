@@ -13,8 +13,10 @@ use crate::url_path::url_path_of;
 // CSS と JS は、エディタで扱いやすいように別のファイルに書き、コンパイル時に埋め込む。
 // `templates/page.html` から定数として参照する。
 const PAGE_CSS: &str = include_str!("../static/page.css");
-const LIVE_RELOAD_JS: &str = include_str!("../static/live-reload.js");
-const MERMAID_INIT_JS: &str = include_str!("../static/mermaid-init.js");
+const PAGE_JS: &str = include_str!("../static/page.js");
+// htmx は CDN から読まず、ページに直接入れる(ADR 0010)
+const HTMX_JS: &str = include_str!("../static/vendor/htmx-2.0.11.min.js");
+const HTMX_SSE_JS: &str = include_str!("../static/vendor/htmx-ext-sse-2.2.4.min.js");
 
 /// Markdown を HTML の断片に変換する。
 #[must_use]
@@ -149,6 +151,8 @@ struct FileLink {
 #[template(path = "page.html")]
 struct PageTemplate<'a> {
     file_name: &'a str,
+    /// 開いているファイルの URL のパス。変更の通知を受け取り、本文を取り直すのに使う。
+    url_path: &'a str,
     file_list: &'a str,
     html: &'a str,
 }
@@ -181,7 +185,7 @@ pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> Strin
             }
         }
         dir.files.push(FileLink {
-            href: url_path_of(&path),
+            href: format!("/view{}", url_path_of(&path)),
             name: file
                 .file_name()
                 .unwrap_or_default()
@@ -193,11 +197,14 @@ pub fn render_file_list(root: &Path, files: &[PathBuf], current: &Path) -> Strin
     render(&FileListTemplate { tree })
 }
 
-/// ファイル一覧と HTML の断片を、ページ全体で包む。タイトルには `file_name` を使う。
+/// ファイル一覧と HTML の断片を、ページ全体で包む。`path` は開いているファイルの絶対パスで、タイトルにはファイル名を使う。
+///
+/// ページは `/events/` + ファイルのパスにつなぎ、変更の通知を受けたら本文だけを差し替える(ADR 0010、0011)。
 #[must_use]
-pub fn render_page(file_name: &str, file_list: &str, html: &str) -> String {
+pub fn render_page(path: &Path, file_list: &str, html: &str) -> String {
     render(&PageTemplate {
-        file_name,
+        file_name: &path.file_name().unwrap_or_default().to_string_lossy(),
+        url_path: &url_path_of(path),
         file_list,
         html,
     })
@@ -287,63 +294,84 @@ mod tests {
 
     #[test]
     fn render_page_uses_title_as_page_title() {
-        let page = render_page("doc.md", "", "<h1>Hi</h1>");
+        let page = render_page(Path::new("/doc.md"), "", "<h1>Hi</h1>");
 
         assert!(page.contains("<title>doc.md</title>"));
     }
 
     #[test]
     fn render_page_escapes_title() {
-        assert!(render_page("<b>.md", "", "").contains("<title>&#60;b&#62;.md</title>"));
+        assert!(
+            render_page(Path::new("/<b>.md"), "", "").contains("<title>&#60;b&#62;.md</title>")
+        );
     }
 
     #[test]
     fn render_page_escapes_ampersand_in_title_only_once() {
-        assert!(render_page("a&b<c.md", "", "").contains("<title>a&#38;b&#60;c.md</title>"));
+        assert!(
+            render_page(Path::new("/a&b<c.md"), "", "").contains("<title>a&#38;b&#60;c.md</title>")
+        );
     }
 
     #[test]
     fn render_page_starts_with_doctype() {
-        assert!(render_page("doc.md", "", "").starts_with("<!doctype html>"));
+        assert!(render_page(Path::new("/doc.md"), "", "").starts_with("<!doctype html>"));
     }
 
     #[test]
     fn render_page_declares_utf8() {
-        assert!(render_page("doc.md", "", "").contains(r#"<meta charset="utf-8">"#));
+        assert!(render_page(Path::new("/doc.md"), "", "").contains(r#"<meta charset="utf-8">"#));
     }
 
     #[test]
     fn render_page_links_github_markdown_css() {
-        assert!(render_page("doc.md", "", "").contains("github-markdown-css/5.9.0/"));
+        assert!(render_page(Path::new("/doc.md"), "", "").contains("github-markdown-css/5.9.0/"));
     }
 
     #[test]
     fn render_page_wraps_body_in_markdown_body() {
-        let page = render_page("doc.md", "", "<h1>Hi</h1>");
-        assert!(page.contains("<article class=\"markdown-body\">\n<h1>Hi</h1>\n</article>"));
+        let page = render_page(Path::new("/doc.md"), "", "<h1>Hi</h1>");
+        assert!(page.contains(r#"<article class="markdown-body""#));
+        assert!(page.contains(">\n<h1>Hi</h1>\n</article>"));
     }
 
     #[test]
     fn render_page_supports_dark_mode() {
         assert!(
-            render_page("doc.md", "", "")
+            render_page(Path::new("/doc.md"), "", "")
                 .contains(r#"<meta name="color-scheme" content="light dark">"#)
         );
     }
 
     #[test]
     fn render_page_loads_highlight_js() {
-        assert!(render_page("doc.md", "", "").contains("highlight.js/11.12.0/"));
+        assert!(render_page(Path::new("/doc.md"), "", "").contains("highlight.js/11.12.0/"));
     }
 
     #[test]
     fn render_page_loads_mermaid() {
-        assert!(render_page("doc.md", "", "").contains("mermaid/12.4.1/"));
+        assert!(render_page(Path::new("/doc.md"), "", "").contains("mermaid/12.4.1/"));
     }
 
     #[test]
-    fn render_page_polls_mtime_for_live_reload() {
-        assert!(render_page("doc.md", "", "").contains("/__skimd/mtime"));
+    fn render_page_connects_to_change_events_of_document() {
+        let page = render_page(Path::new("/docs/名前.md"), "", "");
+        assert!(page.contains(r#"sse-connect="/events/docs/%E5%90%8D%E5%89%8D.md""#));
+    }
+
+    #[test]
+    fn render_page_swaps_only_article_on_change() {
+        let page = render_page(Path::new("/doc.md"), "", "");
+        assert!(page.contains(r#"hx-get="/view/doc.md""#));
+        assert!(page.contains(r#"hx-trigger="sse:change"#));
+        assert!(page.contains(r#"hx-select="article""#));
+    }
+
+    #[test]
+    fn render_page_embeds_htmx_instead_of_loading_from_cdn() {
+        let page = render_page(Path::new("/doc.md"), "", "");
+        assert!(page.contains(r#"htmx.defineExtension("sse""#));
+        assert!(!page.contains("htmx.org"));
     }
 
     #[test]
@@ -356,7 +384,7 @@ mod tests {
 
     #[test]
     fn render_page_contains_file_list() {
-        let page = render_page("doc.md", r#"<nav class="file-list"></nav>"#, "");
+        let page = render_page(Path::new("/doc.md"), r#"<nav class="file-list"></nav>"#, "");
         assert!(page.contains(r#"<nav class="file-list"></nav>"#));
     }
 
@@ -364,8 +392,8 @@ mod tests {
     fn render_file_list_links_each_file_by_absolute_path() {
         let files = [PathBuf::from("a.md"), PathBuf::from("sub/名.md")];
         let html = render_file_list(Path::new("/r"), &files, Path::new("/r/a.md"));
-        assert!(html.contains(r#"href="/r/a.md""#));
-        assert!(html.contains(r#"href="/r/sub/%E5%90%8D.md">名.md</a>"#));
+        assert!(html.contains(r#"href="/view/r/a.md""#));
+        assert!(html.contains(r#"href="/view/r/sub/%E5%90%8D.md">名.md</a>"#));
     }
 
     #[test]
@@ -410,7 +438,7 @@ mod tests {
     fn render_file_list_marks_only_current_file() {
         let files = [PathBuf::from("a.md"), PathBuf::from("b.md")];
         let html = render_file_list(Path::new("/r"), &files, Path::new("/r/b.md"));
-        assert!(html.contains(r#"<a href="/r/b.md" aria-current="page">b.md</a>"#));
+        assert!(html.contains(r#"<a href="/view/r/b.md" aria-current="page">b.md</a>"#));
         assert_eq!(html.matches("aria-current").count(), 1);
     }
 
